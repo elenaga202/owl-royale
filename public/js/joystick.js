@@ -8,7 +8,7 @@ export function createJoystick({ onChange, instructionElementId = "joystickInstr
 
   function send(x, y) {
     if (axis === "vertical") x = 0;
-    else y = 0;
+    else if (axis === "horizontal") y = 0;
     onChange?.({ x, y });
   }
 
@@ -19,13 +19,14 @@ export function createJoystick({ onChange, instructionElementId = "joystickInstr
   }
 
   function configure(nextAxis) {
-    axis = nextAxis === "horizontal" ? "horizontal" : "vertical";
+    axis = ["horizontal", "both"].includes(nextAxis) ? nextAxis : "vertical";
     joystick?.classList.toggle("axis-vertical", axis === "vertical");
     joystick?.classList.toggle("axis-horizontal", axis === "horizontal");
-    if (axisGuide) axisGuide.textContent = axis === "vertical" ? "↕" : "↔";
-    if (instruction) instruction.textContent = axis === "vertical"
-      ? "TÚ CONTROLAS ARRIBA Y ABAJO"
-      : "TÚ CONTROLAS IZQUIERDA Y DERECHA";
+    joystick?.classList.toggle("axis-both", axis === "both");
+    if (axisGuide) axisGuide.textContent = axis === "both" ? "↕↔" : axis === "vertical" ? "↕" : "↔";
+    if (instruction) instruction.textContent = axis === "both"
+      ? "TÚ CONTROLAS TODO EL MOVIMIENTO"
+      : axis === "vertical" ? "TÚ CONTROLAS ARRIBA Y ABAJO" : "TÚ CONTROLAS IZQUIERDA Y DERECHA";
     reset();
   }
 
@@ -36,11 +37,17 @@ export function createJoystick({ onChange, instructionElementId = "joystickInstr
     const cy = rect.top + rect.height / 2;
     let dx = event.clientX - cx;
     let dy = event.clientY - cy;
-    const max = Math.max(1, rect.width * .28);
+    const max = Math.max(1, (axis === "both" ? Math.min(rect.width, rect.height) : axis === "vertical" ? rect.height : rect.width) * .28);
     if (axis === "vertical") {
       dx = 0; dy = Math.max(-max, Math.min(max, dy));
-    } else {
+    } else if (axis === "horizontal") {
       dy = 0; dx = Math.max(-max, Math.min(max, dx));
+    } else {
+      const distance = Math.hypot(dx, dy);
+      if (distance > max) {
+        dx *= max / distance;
+        dy *= max / distance;
+      }
     }
     stick.style.transform = `translate(${dx}px,${dy}px)`;
     send(dx / max, dy / max);

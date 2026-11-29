@@ -1,11 +1,15 @@
-# OWL ROYALE — dos pilotos, un búho
+# OWL ROYALE
 
-Minijuego multijugador para navegador. Pueden jugar hasta 8 personas repartidas en 4 equipos (búhos). Cada búho que participe necesita dos pilotos:
+Minijuego multijugador para navegador. Hasta 8 personas pueden jugar en 4 equipos (búhos), según el modo:
 
-- Piloto vertical: controla arriba y abajo.
-- Piloto horizontal: controla izquierda y derecha.
+- En modo dual, cada búho tiene un piloto vertical (arriba/abajo) y otro horizontal (izquierda/derecha).
 
-Cada piloto juega desde su propio móvil. Ambos controles se combinan en el servidor para mover un único búho. Los móviles muestran el mapa y su joystick; la TV/ordenador puede abrir la vista de pantalla grande sin controles.
+Al crear la partida, el anfitrión elige entre dos modos:
+
+- **Dual** (predeterminado): cada búho necesita dos pilotos, uno por eje. Sus controles se combinan en el servidor.
+- **Individual**: cada búho necesita una persona, que controla todo el movimiento con el joystick.
+
+Cada jugador juega desde su propio móvil. Los móviles muestran el mapa y su joystick; la TV/ordenador puede abrir la vista de pantalla grande sin controles.
 
 ## Ejecutar en local
 
@@ -16,22 +20,24 @@ npm install
 npm start
 ```
 
-Abre `http://localhost:3000`. Al crear una sala, puedes participar como jugador (como hasta ahora) o dejar el dispositivo como visor; el anfitrión puede iniciar la partida desde cualquiera de las dos modalidades. Comparte el código para que se unan los pilotos. Las plazas se asignan automáticamente: vertical y horizontal para cada búho, en orden. La partida puede empezar cuando haya al menos un búho con sus dos pilotos y todas las parejas presentes estén listas; no hace falta ocupar los cuatro equipos.
+Abre `http://localhost:3000`. Al crear una sala, puedes participar como jugador o dejar el dispositivo como visor; el anfitrión puede iniciar la partida desde cualquiera de las dos modalidades. El anfitrión elige el modo de juego y comparte el código para que se unan los jugadores. Las plazas se asignan automáticamente. La partida puede empezar cuando haya al menos un búho completo y todos los jugadores presentes estén listos; no hace falta ocupar los cuatro equipos.
 
-Todos los pilotos presentes deben pulsar «Estoy listo». Si hay un piloto esperando pareja en otro búho, habrá que completar esa pareja antes de iniciar.
+Todos los jugadores presentes deben pulsar «Estoy listo». En modo dual, si hay un piloto esperando pareja en otro búho, habrá que completar esa pareja antes de iniciar.
 
 Para usar varios móviles en la misma red Wi-Fi, abre en ellos la dirección local del ordenador que ejecuta el servidor (por ejemplo `http://192.168.1.20:3000`). Para jugar desde redes distintas, despliega el servidor en un hosting Node.js persistente compatible con WebSockets.
 
 ## Controles
 
-- Cada móvil recibe un joystick de un solo eje, según la plaza asignada.
-- El servidor valida el eje autorizado para cada socket y combina ambos valores por búho.
-- Solo compiten los búhos con sus dos pilotos; los equipos sin ocupar no aparecen en la partida.
-- La partida empieza sin coleccionables. Cada tipo tiene un temporizador independiente, por lo que varios objetos pueden aparecer y coexistir. Los intervalos aleatorios son: HUEVO (1–2 s), bola (2–3 s), TOKIOHOTEL (3–5 s), txakoli (5–8 s) y miguel (8–12 s).
-- Cada objeto tiene su propio tiempo de vida aleatorio de 8–12 segundos y parpadea durante sus últimos 2 segundos; recogerlo no altera el temporizador de aparición de su tipo.
+- En modo dual cada móvil recibe un joystick de un solo eje y el servidor combina ambos valores por búho.
+- En modo individual cada móvil recibe un joystick omnidireccional; el servidor permite a ese jugador mover el búho en ambos ejes.
+- Solo compiten los búhos con sus plazas completas; los equipos sin ocupar no aparecen en la partida.
+- En la mecánica temporizada (`ITEM_SPAWN_MODE=timed`), cada partida empieza con hasta un huevo, una bamba y un TokioHotel; el máximo de objetos activos escala con los búhos presentes: 2, 3, 4 o 5 para 1, 2, 3 o 4 búhos. Los objetos caducan entre 4 y 6 segundos después de aparecer y parpadean durante los últimos 2.
+- En ambas mecánicas aparecen también txakoli y Miguel durante la partida, tras una espera aleatoria. Se priorizan hasta 5 apariciones de txakoli y 2 de Miguel conforme se liberan huecos; las reposiciones adicionales favorecen los objetos de menor puntuación.
+- En la mecánica de mínimo continuo (`ITEM_SPAWN_MODE=minimum`, predeterminada), el máximo total escala con los búhos presentes: 2, 3, 5 o 6 objetos para 1, 2, 3 o 4 búhos, respetando los topes por tipo: 5 huevos, 4 bambas, 3 TokioHotel, 2 txakolis y 1 Miguel. Al inicio aparecen hasta 6 objetos de menor puntuación, con una distribución parcialmente aleatoria, dejando espacio para las apariciones posteriores. En este modo, los objetos permanecen en pantalla hasta que alguien los recoge.
+- En PowerShell, activa el modo temporizado con `$env:ITEM_SPAWN_MODE = "timed"; npm start`; para volver al modo mínimo predeterminado, ejecuta `$env:ITEM_SPAWN_MODE = "minimum"; npm start` (o elimina la variable con `Remove-Item Env:ITEM_SPAWN_MODE` antes de iniciar).
 - Las Poké Balls aparecen cada 250–350 ms y permanecen 900 ms en caída, así que varias pueden estar cayendo al mismo tiempo. Se permiten hasta 20 activas para evitar bloquear nuevas apariciones cuando se acumulan capturas.
-- Si un piloto se desconecta, el eje que controlaba vuelve a cero.
-- La partida dura 90 segundos y la puntuación pertenece al equipo/búho.
+- Si un jugador se desconecta, el movimiento que controlaba vuelve a cero.
+- La partida dura 60 segundos y la puntuación pertenece al equipo/búho.
 
 ## Estructura
 
@@ -40,4 +46,4 @@ Para usar varios móviles en la misma red Wi-Fi, abre en ellos la dirección loc
 - `public/app.js`: interfaz, joysticks de eje único y renderizado del mapa.
 - `public/style.css`: estilos responsive.
 
-Las salas y partidas se guardan en memoria; no hay cuentas ni base de datos. Se permiten hasta 4 búhos y 8 pilotos.
+Las salas y partidas se guardan en memoria; no hay cuentas ni base de datos. Se permiten hasta 4 búhos, 8 pilotos en modo dual y 4 jugadores en modo individual.

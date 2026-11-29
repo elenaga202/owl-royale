@@ -1,11 +1,11 @@
-const ARENA = { w: 800, h: 496 };
-const GAME_MS = 90000;
+const ARENA = { w: 600, h: 372 };
+const GAME_MS = 60000;
 const TICK_MS = 50;
 const TEAM_CONFIG = [
-  { id: "owl-1", name: "Búho amarillo", color: "#F4C542", spawnX: 200, spawnY: 128 },
-  { id: "owl-2", name: "Búho azul", color: "#58A6E7", spawnX: 600, spawnY: 128 },
-  { id: "owl-3", name: "Búho verde", color: "#67C587", spawnX: 200, spawnY: 368 },
-  { id: "owl-4", name: "Búho morado", color: "#B985E8", spawnX: 600, spawnY: 368 }
+  { id: "owl-1", name: "Búho amarillo", color: "#F4C542", spawnX: 525, spawnY: 175 },
+  { id: "owl-2", name: "Búho azul", color: "#58A6E7", spawnX: 100, spawnY: 322 },
+  { id: "owl-3", name: "Búho verde", color: "#67C587", spawnX: 525, spawnY: 175 },
+  { id: "owl-4", name: "Búho morado", color: "#B985E8", spawnX: 100, spawnY: 322 }
 ];
 const AXES = ["vertical", "horizontal"];
 const MAX_PILOTS = TEAM_CONFIG.length * 2;

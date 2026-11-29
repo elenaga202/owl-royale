@@ -1,6 +1,8 @@
 const canvases = {};
 const $ = id => document.getElementById(id);
 const captureAnimations = new WeakMap();
+const trapAnimations = new WeakMap();
+const miguelAnimations = new WeakMap();
 const itemImages = new Map();
 
 function getItemImage(src) {
@@ -27,7 +29,7 @@ export function renderScoreboard(teams, target) {
   $(target).innerHTML = teams.map(t => `<span class="score-chip"><b style="color:${t.color}">●</b> ${escapeHtml(t.name)} ${t.score}</span>`).join("");
 }
 export function formatTime(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return `00:${String(s).padStart(2, "0")}`; }
-function updateCaptureAnimations(canvas, teams) {
+function updateCaptureAnimations(canvas, teams, onAnimationEnd) {
   let entry = captureAnimations.get(canvas);
   if (!entry) {
     const layer = document.createElement("div");
@@ -43,6 +45,7 @@ function updateCaptureAnimations(canvas, teams) {
     if (!activeIds.has(teamId)) {
       image.remove();
       entry.images.delete(teamId);
+      onAnimationEnd?.();
     }
   }
 
@@ -72,56 +75,145 @@ function updateCaptureAnimations(canvas, teams) {
   }
 }
 
-export function drawArena(state, canvasId) {
+function updateTrapAnimations(canvas, traps) {
+  let entry = trapAnimations.get(canvas);
+  if (!entry) {
+    const layer = document.createElement("div");
+    layer.className = "trap-animation-layer";
+    canvas.parentElement.appendChild(layer);
+    entry = { layer, images: new Map() };
+    trapAnimations.set(canvas, entry);
+  }
+
+  const now = Date.now();
+  const activeTraps = (traps || []).filter(trap =>
+    trap.expiresAt > now
+  );
+  const activeIds = new Set(activeTraps.map(trap => trap.id));
+  for (const [trapId, image] of entry.images) {
+    if (!activeIds.has(trapId)) {
+      image.remove();
+      entry.images.delete(trapId);
+    }
+  }
+
+  const canvasRect = canvas.getBoundingClientRect();
+  const layerRect = entry.layer.getBoundingClientRect();
+  const style = window.getComputedStyle(canvas);
+  const borderLeft = parseFloat(style.borderLeftWidth) || 0;
+  const borderTop = parseFloat(style.borderTopWidth) || 0;
+  const scaleX = (canvasRect.width - borderLeft - (parseFloat(style.borderRightWidth) || 0)) / canvas.width;
+  const scaleY = (canvasRect.height - borderTop - (parseFloat(style.borderBottomWidth) || 0)) / canvas.height;
+
+  for (const trap of activeTraps) {
+    const isWarning = trap.phase === "warning" || (trap.activeAt && now < trap.activeAt);
+    const src = isWarning ? "/assets/icons/blooper.gif" : "/assets/icons/tinta.png";
+    let image = entry.images.get(trap.id);
+    if (!image) {
+      image = document.createElement("img");
+      image.alt = "";
+      image.className = "trap-animation";
+      entry.layer.appendChild(image);
+      entry.images.set(trap.id, image);
+    }
+    if (image.dataset.icon !== src) {
+      image.src = src;
+      image.dataset.icon = src;
+    }
+
+    const size = isWarning ? 58 : 48;
+    image.style.left = `${canvasRect.left - layerRect.left + borderLeft + trap.x * scaleX}px`;
+    image.style.top = `${canvasRect.top - layerRect.top + borderTop + trap.y * scaleY}px`;
+    image.style.width = `${size * scaleX}px`;
+    image.style.height = `${size * scaleY}px`;
+  }
+}
+
+function updateMiguelAnimations(canvas, items) {
+  let entry = miguelAnimations.get(canvas);
+  if (!entry) {
+    const layer = document.createElement("div");
+    layer.className = "miguel-animation-layer";
+    canvas.parentElement.appendChild(layer);
+    entry = { layer, images: new Map() };
+    miguelAnimations.set(canvas, entry);
+  }
+
+  const now = Date.now();
+  const activeItems = (items || []).filter(item =>
+    item.type === "miguel" && (!Number.isFinite(item.expiresAt) || item.expiresAt > now)
+  );
+  const activeIds = new Set(activeItems.map(item => item.id));
+  for (const [itemId, image] of entry.images) {
+    if (!activeIds.has(itemId)) {
+      image.remove();
+      entry.images.delete(itemId);
+    }
+  }
+
+  const canvasRect = canvas.getBoundingClientRect();
+  const layerRect = entry.layer.getBoundingClientRect();
+  const style = window.getComputedStyle(canvas);
+  const borderLeft = parseFloat(style.borderLeftWidth) || 0;
+  const borderTop = parseFloat(style.borderTopWidth) || 0;
+  const scaleX = (canvasRect.width - borderLeft - (parseFloat(style.borderRightWidth) || 0)) / canvas.width;
+  const scaleY = (canvasRect.height - borderTop - (parseFloat(style.borderBottomWidth) || 0)) / canvas.height;
+
+  for (const item of activeItems) {
+    let image = entry.images.get(item.id);
+    if (!image) {
+      image = document.createElement("img");
+      image.alt = "";
+      image.className = "miguel-animation";
+      entry.layer.appendChild(image);
+      entry.images.set(item.id, image);
+    }
+    if (image.dataset.icon !== item.icon) {
+      image.src = item.icon;
+      image.dataset.icon = item.icon;
+    }
+
+    image.style.left = `${canvasRect.left - layerRect.left + borderLeft + item.x * scaleX}px`;
+    image.style.top = `${canvasRect.top - layerRect.top + borderTop + item.y * scaleY}px`;
+    image.style.width = `${34 * scaleX}px`;
+    image.style.height = `${34 * scaleY}px`;
+    image.style.opacity = Number.isFinite(item.blinkAt) && now >= item.blinkAt &&
+      Math.floor(now / 150) % 2 === 0 ? "0.2" : "1";
+  }
+}
+
+export function drawArena(state, canvasId, onCaptureAnimationEnd) {
   let entry = canvases[canvasId];
   if (!entry) { const canvas = $(canvasId); if (!canvas) return; entry = canvases[canvasId] = { canvas, ctx: canvas.getContext("2d") }; }
   const { canvas, ctx } = entry, w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
-  for (const trap of state.traps || []) {
-    if (trap.expiresAt <= Date.now()) continue;
-    ctx.beginPath();
-    ctx.ellipse(trap.x, trap.y + 3, 22, 15, -0.1, 0, Math.PI * 2);
-    ctx.moveTo(trap.x - 15 + 8, trap.y);
-    ctx.arc(trap.x - 15, trap.y, 8, 0, Math.PI * 2);
-    ctx.moveTo(trap.x + 14 + 9, trap.y + 3);
-    ctx.arc(trap.x + 14, trap.y + 3, 9, 0, Math.PI * 2);
-    ctx.moveTo(trap.x - 2 + 7, trap.y - 9);
-    ctx.arc(trap.x - 2, trap.y - 9, 7, 0, Math.PI * 2);
-    ctx.fillStyle = "#17191d";
-    ctx.fill();
-  }
+  updateTrapAnimations(canvas, state.traps || []);
+  updateMiguelAnimations(canvas, state.items || []);
   for (const item of state.items || []) {
-    const remaining = item.expiresAt - Date.now();
-    if (remaining <= 0) continue;
-    ctx.globalAlpha = Date.now() >= item.blinkAt && Math.floor(Date.now() / 150) % 2 === 0 ? 0.2 : 1;
-    ctx.beginPath(); ctx.arc(item.x, item.y, 24, 0, Math.PI * 2); ctx.fillStyle = item.color; ctx.fill();
+    if (Number.isFinite(item.expiresAt) && item.expiresAt <= Date.now()) continue;
+    ctx.globalAlpha = Number.isFinite(item.blinkAt) && Date.now() >= item.blinkAt &&
+      Math.floor(Date.now() / 150) % 2 === 0 ? 0.2 : 1;
+    const isMiguel = item.type === "miguel";
+    if (isMiguel) {
+      ctx.beginPath(); ctx.arc(item.x, item.y, 24, 0, Math.PI * 2);
+      ctx.fillStyle = item.color; ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = "#f6c945"; ctx.stroke();
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    const originX = item.x;
+    const originY = item.y;
+    ctx.beginPath(); ctx.arc(originX, originY, 24, 0, Math.PI * 2); ctx.fillStyle = item.color; ctx.fill();
     ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.stroke();
     if (item.icon) {
       const image = getItemImage(item.icon);
       if (image.complete && image.naturalWidth > 0) {
-        ctx.drawImage(image, item.x - 17, item.y - 17, 34, 34);
+        ctx.drawImage(image, originX - 17, originY - 17, 34, 34);
       }
     } else {
-      ctx.fillStyle = "#fff"; ctx.font = "bold 22px Nunito"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(item.label, item.x, item.y + 1);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 22px Nunito"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(item.label, originX, originY + 1);
     }
     ctx.globalAlpha = 1;
-  }
-  // Poké Balls: aviso y captura.
-  for (const ball of state.pokeballs || []) {
-    if (ball.phase === "warning") {
-      const pulse = 1 + Math.sin(Date.now() / 120) * 0.08;
-
-      ctx.beginPath();
-      ctx.arc(ball.x, ball.y, 30 * pulse, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(255, 50, 50, 0.18)";
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(ball.x, ball.y, 30 * pulse, 0, Math.PI * 2);
-      ctx.strokeStyle = "#e53935";
-      ctx.lineWidth = 4;
-      ctx.stroke();
-    }
   }
   for (const team of state.teams || []) {
     ctx.beginPath(); ctx.ellipse(team.x, team.y + 20, 29, 10, 0, 0, Math.PI * 2); ctx.fillStyle = "#26331c33"; ctx.fill();
@@ -129,16 +221,48 @@ export function drawArena(state, canvasId) {
     if (!team.capturedUntil || team.capturedUntil <= Date.now()) {
       ctx.font = "38px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("🦉", team.x, team.y + 1);
     }
-    ctx.font = "bold 16px Nunito"; ctx.fillStyle = "#29271f"; ctx.fillText(team.name, team.x, team.y - 47);
-    if (team.capturedUntil && team.capturedUntil > Date.now()) {
-      ctx.font = "bold 28px sans-serif";
-      ctx.fillText("💫", team.x, team.y - 72);
-    } else if (team.slippingUntil && team.slippingUntil > Date.now()) {
-      ctx.font = "bold 24px sans-serif";
-      ctx.fillText("💨", team.x, team.y - 68);
+    if (team.slippingUntil > Date.now()) {
+      const ink = getItemImage("/assets/icons/tinta.png");
+      if (ink.complete && ink.naturalWidth > 0) {
+        ctx.drawImage(ink, team.x - 19, team.y - 19, 38, 38);
+      }
     }
   }
-  updateCaptureAnimations(canvas, state.teams || []);
+  // Pokéballs fall toward a soft shadow marking the impact point.
+  for (const ball of state.pokeballs || []) {
+    if (ball.phase !== "warning") continue;
+    const progress = Math.max(0, Math.min(1, ball.warningProgress || 0));
+    const fallProgress = progress * progress;
+    const fallHeight = Math.min(90, Math.max(0, ball.y - 18));
+    const height = fallHeight * (1 - fallProgress);
+    const x = ball.x + Math.sin(progress * Math.PI * 2) * 8 * (1 - progress);
+    const y = ball.y - height;
+    const shadowScale = 0.65 + progress * 0.35;
+
+    ctx.save();
+    ctx.translate(ball.x, ball.y + 13);
+    ctx.scale(shadowScale, 0.25 + progress * 0.1);
+    const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 27);
+    shadow.addColorStop(0, `rgba(25, 28, 31, ${0.14 + progress * 0.12})`);
+    shadow.addColorStop(0.65, `rgba(25, 28, 31, ${0.08 + progress * 0.08})`);
+    shadow.addColorStop(1, "rgba(25, 28, 31, 0)");
+    ctx.beginPath();
+    ctx.arc(0, 0, 27, 0, Math.PI * 2);
+    ctx.fillStyle = shadow;
+    ctx.fill();
+    ctx.restore();
+
+    const image = getItemImage("/assets/icons/pokeball.png");
+    if (image.complete && image.naturalWidth > 0) {
+      const size = 25 + progress * 15;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(progress * Math.PI * 2) * 0.12);
+      ctx.drawImage(image, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    }
+  }
+  updateCaptureAnimations(canvas, state.teams || [], onCaptureAnimationEnd);
   // Anillo y destello breves para visualizar el impacto sincronizado.
   for (const hit of state.collisions || []) {
     const age = Date.now() - hit.at;

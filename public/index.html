@@ -18,14 +18,21 @@
         <h1>OWL <span>ROYALE</span></h1>
         <p class="subtitle">La carrera del txakoli</p>
         <p class="intro">Cuatro búhos. Una fiesta. Mucho txakoli por recoger.</p>
-        <div class="home-actions">
+        <div id="home-actions" class="home-actions">
           <button id="createBtn" class="btn primary">Crear partida</button>
           <button id="showJoinBtn" class="btn secondary">Unirse a una sala</button>
-          <button id="displayBtn" class="text-btn">Abrir pantalla principal</button>
+          <button id="displayBtn" class="text-btn">Modo espectador</button>
           <button id="developerModeBtn" class="text-btn">Modo developer</button>
         </div>
         <div id="createOptions" class="create-options hidden">
           <p>¿Cómo quieres participar en la sala?</p>
+          <fieldset class="game-mode-options">
+            <legend>Modo de juego</legend>
+            <label><input type="radio" name="gameMode" value="dual" checked> Dual</label>
+            <small>Dos pilotos comparten cada búho: uno por eje.</small>
+            <label><input type="radio" name="gameMode" value="individual"> Individual</label>
+            <small>Una persona por búho, con control total del movimiento.</small>
+          </fieldset>
           <button id="createPlayerBtn" class="btn secondary">Crear y jugar</button>
           <button id="createViewerBtn" class="btn secondary">Crear solo como visor</button>
           <button id="cancelCreate" class="text-btn">Cancelar</button>
@@ -50,7 +57,7 @@
         <div class="lobby-main">
           <p class="eyebrow">PREPARADOS, BÚHOS...</p>
           <h2>¡Que empiece<br>la fiesta!</h2>
-          <p class="muted">Formad parejas: cada búho necesita un piloto vertical y otro horizontal. No hace falta llenar todos los búhos.</p>
+          <p id="lobbyDescription" class="muted">Formad parejas: cada búho necesita un piloto vertical y otro horizontal. No hace falta llenar todos los búhos.</p>
           <div class="code-box"><small>CÓDIGO DE SALA</small><strong id="lobbyCode">-----</strong><button id="copyCode" class="copy-btn">Copiar</button></div>
           <div id="playerSlots" class="player-slots"></div>
           <button id="startBtn" class="btn primary wide">¡Empezar partida!</button>
@@ -74,21 +81,20 @@
       </div>
       <div id="waitingController" class="waiting-card">
         <div class="big-owl">🦉</div><h2>¡Ya estás dentro!</h2>
-        <p>Tu plaza se asignará automáticamente. Cada búho necesita dos pilotos: uno vertical y otro horizontal.</p>
-        <button id="readyBtn" class="btn primary">Estoy listo</button>
-        <p id="readyStatus" class="hint">Aún no has confirmado.</p>
+        <p id="controllerModeHint">Tu plaza se asignará automáticamente. Cada búho necesita dos pilotos: uno vertical y otro horizontal.</p>
       </div>
       <div id="playingController" class="playing-controller hidden">
-        <div class="mobile-game-hud"><strong id="controllerCountdown">¡A JUGAR!</strong><div id="playerScoreboard" class="scoreboard"></div></div>
+        <div class="mobile-game-hud"><strong id="controllerCountdown">01:30</strong><div id="playerScoreboard" class="scoreboard"></div><button id="readyBtn" class="btn primary">Estoy listo</button></div>
+        <p id="readyStatus" class="hint">Aún no has confirmado.</p>
         <div class="mobile-arena-wrap">
-          <canvas id="playerArena" width="800" height="496"></canvas>
+          <canvas id="playerArena" width="600" height="372"></canvas>
           <button class="fullscreen-btn" type="button" aria-label="Activar pantalla completa" aria-pressed="false" title="Pantalla completa">⛶</button>
           <div class="joystick axis-vertical" id="joystick"><div class="axis-guide">↕</div><div class="stick" id="stick"></div></div>
         </div>
         <div id="joystickInstruction" class="joystick-instruction">TÚ CONTROLAS ARRIBA Y ABAJO</div>
-        <div class="controller-tip">¡Coordínate con tu compañero! Recoged notas, discos y txakoli.</div>
+        <div id="controllerTip" class="controller-tip">¡Coordínate con tu compañero! Recoged notas, discos y txakoli.</div>
       </div>
-      <div id="finishedController" class="waiting-card hidden"><div class="big-owl">🏆</div><h2>¡Partida terminada!</h2><p>Mira la pantalla principal para descubrir quién ha ganado.</p></div>
+      <div id="finishedController" class="waiting-card hidden"><div class="big-owl">🏆</div><h2 id="finishedWinner">¡Partida terminada!</h2><div id="finishedRanking" class="ranking"></div><button class="btn primary" type="button" onclick="location.reload()">Volver al lobby</button></div>
     </section>
 
     <section id="display" class="screen display-screen">
@@ -98,18 +104,19 @@
         <p>Escanea el QR o entra en <b id="displayUrl"></b></p>
         <div class="display-code large" id="displayLobbyCode">-----</div>
         <div id="displayPlayers" class="display-players"></div>
-        <p class="muted">Hasta cuatro búhos · Dos pilotos por equipo · ¡Preparad los ejes!</p>
+        <p id="displayModeHint" class="muted">Hasta cuatro búhos · Dos pilotos por equipo · ¡Preparad los ejes!</p>
         <button id="viewerStartBtn" class="btn primary hidden">¡Empezar partida!</button>
       </div>
       <div id="arenaWrap" class="arena-wrap hidden">
         <div class="game-hud"><div id="timer" class="timer">01:30</div><div class="hud-title">¡ATRAPA EL TXAKOLI!</div><div id="scoreboard" class="scoreboard"></div></div>
-        <canvas id="arena" width="800" height="496"></canvas>
+        <canvas id="arena" width="600" height="372"></canvas>
         <button class="fullscreen-btn" type="button" aria-label="Activar pantalla completa" aria-pressed="false" title="Pantalla completa">⛶</button>
         <div class="arena-footer">♪ HUEVO +1 &nbsp; ● POKÉBALL +2 &nbsp; ♫ TOKIOHOTEL +3 &nbsp; 🍾 TXAKOLI +5 &nbsp; ★ Miguel +10</div>
       </div>
       <div id="results" class="results hidden"><div class="result-confetti">🎉 ✨ 🎊</div><p class="eyebrow">MISIÓN CUMPLIDA</p><h1>¡FELIZ CUMPLEAÑOS!</h1><div id="winnerOwl" class="winner-owl">🦉</div><h2 id="winnerTitle">GRAN MAESTRO DEL TXAKOLI</h2><div id="ranking" class="ranking"></div><p class="birthday-line">Ahora deja el mando, coge una copa y disfruta de tu día. ¡Zorionak!</p><button id="newGameBtn" class="btn primary">Volver al lobby</button></div>
     </section>
   </main>
+  <div id="gameCountdown" class="game-countdown hidden" aria-live="assertive" aria-atomic="true"></div>
   <div id="toast" class="toast"></div>
   <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="/js/app.js"></script>

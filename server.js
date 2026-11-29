@@ -12,7 +12,18 @@ app.get("/health", (_, res) => res.json({ ok: true, game: "OWL ROYALE" }));
 
 const rooms = new Map();
 const { ARENA, GAME_MS, TICK_MS, AXES, MAX_PILOTS, makeTeams } = require("./server/config");
-const { ITEM_TYPES, spawnItem, getItemSpawnDelay } = require("./server/items");
+const {
+  ITEM_TYPES,
+  ITEM_SPAWN_MODE,
+  MAX_ITEMS_ON_SCREEN,
+  MINIMUM_MATCH_SPAWNS,
+  getMaxItemsForOwls,
+  spawnItem,
+  spawnInitialItems,
+  spawnWeightedItemsToCapacity,
+  spawnItemsToMeetMatchMinimums,
+  getItemSpawnDelay
+} = require("./server/items");
 const { stepPhysics, INPUT_SPEED } = require("./server/physics");
 
 const POKEBALL_INTERVAL_MIN = 1000;
@@ -26,17 +37,24 @@ const POKEBALL_HIT_RADIUS = 56;
 const ITEM_MAX_ACTIVE = 5;
 const INK_TRAP_SPAWN_MIN_MS = 12000;
 const INK_TRAP_SPAWN_MAX_MS = 18000;
+const INK_TRAP_WARNING_MS = 2000;
 const INK_TRAP_LIFETIME_MS = 8000;
 const INK_TRAP_SLIP_MS = 1500;
 const INK_TRAP_SLIP_SPEED = 120;
 const INK_TRAP_MAX_ACTIVE = 3;
 const INK_TRAP_HIT_RADIUS = 56;
+const START_COUNTDOWN_MS = 3000;
 
 function code() { return crypto.randomBytes(3).toString("hex").slice(0, 5).toUpperCase(); }
-function createRoomState(roomCode, hostId) {
+function getRoomItemLimit(room) {
+  const maximum = ITEM_SPAWN_MODE === "minimum" ? MAX_ITEMS_ON_SCREEN : ITEM_MAX_ACTIVE;
+  return getMaxItemsForOwls(room.teams.length, maximum);
+}
+
+function createRoomState(roomCode, hostId, mode = "dual") {
   return {
-    code: roomCode, hostId, phase: "lobby", players: new Map(), teams: makeTeams(),
-    items: [], itemSpawnAt: {}, traps: [], trapSpawnAt: 0, ranking: [], endsAt: 0,
+    code: roomCode, hostId, mode, phase: "lobby", players: new Map(), teams: makeTeams(),
+    items: [], itemSpawnAt: {}, itemSpawnCounts: {}, itemMinimumSpawnAt: {}, traps: [], trapSpawnAt: 0, ranking: [], endsAt: 0, countdownEndsAt: 0,
     collisionCooldowns: new Map(), collisions: [], lastTickAt: Date.now()
   };
 }
@@ -90,9 +108,12 @@ function createDeveloperRoom(socket, mode) {
 
 function publicRoom(room) {
   return {
-    code: room.code, phase: room.phase, hostId: room.hostId,
+    code: room.code, phase: room.phase, hostId: room.hostId, mode: room.mode,
     teams: room.teams.map(t => ({ id: t.id, name: t.name, color: t.color,
       pilots: {
+        individual: room.players.get(t.verticalId)?.axis === "both"
+          ? { id: t.verticalId, name: room.players.get(t.verticalId).name, ready: room.players.get(t.verticalId).ready }
+          : null,
         vertical: room.players.get(t.verticalId) ? { id: t.verticalId, name: room.players.get(t.verticalId).name, ready: room.players.get(t.verticalId).ready } : null,
         horizontal: room.players.get(t.horizontalId) ? { id: t.horizontalId, name: room.players.get(t.horizontalId).name, ready: room.players.get(t.horizontalId).ready } : null
       }
@@ -109,6 +130,16 @@ function publicRoom(room) {
 }
 function emitRoom(room) { io.to(room.code).emit("room:update", publicRoom(room)); }
 function assignSeat(room, socketId, name) {
+  if (room.mode === "individual") {
+    for (const team of room.teams) {
+      if (team.verticalId) continue;
+      team.verticalId = socketId;
+      const player = { id: socketId, name: String(name || "Piloto").trim().slice(0, 16) || "Piloto", teamId: team.id, axis: "both", ready: false };
+      room.players.set(socketId, player);
+      return player;
+    }
+    return null;
+  }
   for (const team of room.teams) {
     for (const axis of AXES) {
       const key = axis === "vertical" ? "verticalId" : "horizontalId";
@@ -153,7 +184,10 @@ function spawnInkTrap(now) {
     id: crypto.randomUUID(),
     x: 40 + Math.random() * (ARENA.w - 80),
     y: 40 + Math.random() * (ARENA.h - 80),
-    expiresAt: now + INK_TRAP_LIFETIME_MS
+    phase: "warning",
+    spawnedAt: now,
+    activeAt: now + INK_TRAP_WARNING_MS,
+    expiresAt: now + INK_TRAP_WARNING_MS + INK_TRAP_LIFETIME_MS
   };
 }
 
@@ -172,6 +206,10 @@ function updateInkTraps(room, now) {
       room.traps.splice(i, 1);
       continue;
     }
+    if (trap.phase === "warning" && now >= trap.activeAt) {
+      trap.phase = "active";
+    }
+    if (trap.phase !== "active") continue;
 
     const team = room.teams.find(candidate =>
       (!candidate.capturedUntil || now >= candidate.capturedUntil) &&
@@ -197,6 +235,7 @@ function updateInkTraps(room, now) {
     team.slipY = slipY * INK_TRAP_SLIP_SPEED;
     team.knockbackX = 0;
     team.knockbackY = 0;
+    io.to(room.code).emit("game:ink", { teamId: team.id });
     room.traps.splice(i, 1);
   }
 }
@@ -209,6 +248,9 @@ function updatePokeballs(room, now) {
 
   for (let i = room.pokeballs.length - 1; i >= 0; i--) {
     const ball = room.pokeballs[i];
+    ball.warningProgress = Math.max(0, Math.min(1,
+      (now - ball.spawnedAt) / Math.max(1, ball.impactAt - ball.spawnedAt - TICK_MS)
+    ));
 
     if (ball.phase === "warning" && now >= ball.impactAt) {
       const target = room.teams.find(team =>
@@ -229,6 +271,7 @@ function updatePokeballs(room, now) {
         ball.phase = "captured";
         ball.capturedTeamId = target.id;
         ball.releaseAt = target.capturedUntil;
+        io.to(room.code).emit("game:capture", { teamId: target.id });
       } else {
         room.pokeballs.splice(i, 1);
       }
@@ -240,7 +283,9 @@ function updatePokeballs(room, now) {
   }
 }
 function startGame(room) {
-  room.teams = room.teams.filter(team => team.verticalId && team.horizontalId);
+  room.teams = room.mode === "individual"
+    ? room.teams.filter(team => team.verticalId)
+    : room.teams.filter(team => team.verticalId && team.horizontalId);
   room.phase = "playing";
   room.startedAt = Date.now();
   room.endsAt = room.startedAt + GAME_MS;
@@ -249,14 +294,27 @@ function startGame(room) {
   room.collisions = [];
   room.pokeballs = [];
   room.nextPokeballAt = room.startedAt + POKEBALL_START_DELAY_MS;
-  room.items = [];
+  const maxItems = getRoomItemLimit(room);
+  const initialItems = ITEM_SPAWN_MODE === "minimum" ? 7 : 3;
+  room.items = spawnInitialItems(Math.min(initialItems, maxItems), {
+    permanent: ITEM_SPAWN_MODE === "minimum"
+  });
+  room.itemSpawnCounts = Object.fromEntries(ITEM_TYPES.map(itemType => [itemType.type, 0]));
+  room.itemMinimumSpawnAt = Object.fromEntries(ITEM_TYPES
+    .filter(itemType => MINIMUM_MATCH_SPAWNS[itemType.type] > 1)
+    .map(itemType => [itemType.type, room.startedAt + getItemSpawnDelay(itemType.type)]));
   room.traps = [];
   room.trapSpawnAt = room.startedAt + INK_TRAP_SPAWN_MIN_MS +
     Math.random() * (INK_TRAP_SPAWN_MAX_MS - INK_TRAP_SPAWN_MIN_MS);
-  room.itemSpawnAt = Object.fromEntries(ITEM_TYPES.map(item => [
-    item.type,
-    room.startedAt + getItemSpawnDelay(item.type)
-  ]));
+  if (ITEM_SPAWN_MODE === "minimum") {
+    room.itemSpawnAt = {};
+  } else {
+    room.itemSpawnAt = Object.fromEntries(ITEM_TYPES.map(item => [
+      item.type,
+      room.startedAt + getItemSpawnDelay(item.type)
+    ]));
+  }
+  for (const item of room.items) room.itemSpawnCounts[item.type]++;
   room.teams.forEach(team => {
     team.score = 0;
     team.x = team.spawnX;
@@ -266,6 +324,12 @@ function startGame(room) {
   });
   emitRoom(room);
   io.to(room.code).emit("game:started", { duration: GAME_MS });
+}
+function startCountdown(room) {
+  room.phase = "countdown";
+  room.countdownEndsAt = Date.now() + START_COUNTDOWN_MS;
+  emitRoom(room);
+  io.to(room.code).emit("game:countdown", { remainingMs: START_COUNTDOWN_MS });
 }
 function finishGame(room) {
   room.phase = "results";
@@ -295,7 +359,11 @@ function leaveRoom(socket) {
     return;
   }
   const player = room.players.get(socket.id);
-  if (player) {
+  if (player?.axis === "both") {
+    const team = room.teams.find(t => t.id === player.teamId);
+    if (team) { team.verticalId = null; team.dx = 0; team.dy = 0; }
+    room.players.delete(socket.id);
+  } else if (player) {
     const team = room.teams.find(t => t.id === player.teamId);
     if (team) {
       if (player.axis === "vertical") { team.verticalId = null; team.dy = 0; }
@@ -311,11 +379,12 @@ function leaveRoom(socket) {
 }
 
 io.on("connection", socket => {
-  socket.on("room:create", ({ name, mode } = {}, cb = () => {}) => {
+  socket.on("room:create", ({ name, mode, gameMode: requestedGameMode } = {}, cb = () => {}) => {
     leaveRoom(socket);
     let roomCode;
     do { roomCode = code(); } while (rooms.has(roomCode));
-    const room = createRoomState(roomCode, socket.id);
+    const gameMode = requestedGameMode === "individual" ? "individual" : "dual";
+    const room = createRoomState(roomCode, socket.id, gameMode);
     rooms.set(roomCode, room);
     socket.join(roomCode); socket.data.roomCode = roomCode; socket.data.isDisplay = mode === "viewer";
     const player = mode === "viewer" ? null : assignSeat(room, socket.id, name || "Anfitrión");
@@ -334,7 +403,7 @@ io.on("connection", socket => {
     }
     const developerRoom = createDeveloperRoom(socket, mode);
     cb(developerRoom.response);
-    startGame(developerRoom.room);
+    startCountdown(developerRoom.room);
   });
 
   socket.on("display:watch", ({ code: rawCode } = {}, cb = () => {}) => {
@@ -344,6 +413,9 @@ io.on("connection", socket => {
     socket.join(room.code); socket.data.roomCode = room.code; socket.data.isDisplay = true;
     cb({ ok: true, code: room.code }); emitRoom(room);
     if (room.phase === "playing") socket.emit("game:started", { duration: Math.max(0, room.endsAt - Date.now()) });
+    if (room.phase === "countdown") {
+      socket.emit("game:countdown", { remainingMs: Math.max(0, room.countdownEndsAt - Date.now()) });
+    }
     if (room.phase === "results") socket.emit("game:finished", { ranking: room.ranking || [] });
   });
 
@@ -352,7 +424,8 @@ io.on("connection", socket => {
     const room = rooms.get(String(rawCode || "").toUpperCase());
     if (!room) return cb({ ok: false, error: "No encontramos esa sala." });
     if (room.phase !== "lobby") return cb({ ok: false, error: "La partida ya ha comenzado." });
-    if (room.players.size >= MAX_PILOTS) return cb({ ok: false, error: `La sala está completa (${MAX_PILOTS} pilotos).` });
+    const roomCapacity = room.mode === "individual" ? room.teams.length : MAX_PILOTS;
+    if (room.players.size >= roomCapacity) return cb({ ok: false, error: `La sala está completa (${roomCapacity} ${room.mode === "individual" ? "jugadores" : "pilotos"}).` });
     const player = assignSeat(room, socket.id, name);
     if (!player) return cb({ ok: false, error: "No quedan plazas disponibles." });
     socket.join(room.code); socket.data.roomCode = room.code; socket.data.isDisplay = false;
@@ -370,14 +443,18 @@ io.on("connection", socket => {
   socket.on("game:start", () => {
     const room = rooms.get(socket.data.roomCode);
     if (!room || room.hostId !== socket.id || room.phase !== "lobby") return;
-    const completeTeams = room.teams.filter(team => team.verticalId && team.horizontalId);
-    if (completeTeams.length === 0 || room.players.size !== completeTeams.length * 2) {
-      return socket.emit("room:error", "Solo se puede iniciar con parejas completas: dos pilotos por cada búho presente.");
+    const completeTeams = room.mode === "individual"
+      ? room.teams.filter(team => team.verticalId)
+      : room.teams.filter(team => team.verticalId && team.horizontalId);
+    if (completeTeams.length === 0 || room.players.size !== completeTeams.length * (room.mode === "individual" ? 1 : 2)) {
+      return socket.emit("room:error", room.mode === "individual"
+        ? "Se necesita al menos un jugador para iniciar la partida."
+        : "Solo se puede iniciar con parejas completas: dos pilotos por cada búho presente.");
     }
     if ([...room.players.values()].some(p => !p.ready)) {
       return socket.emit("room:error", "Todavía hay pilotos que no están listos.");
     }
-    startGame(room);
+    startCountdown(room);
   });
 
   socket.on("player:input", input => {
@@ -386,39 +463,46 @@ io.on("connection", socket => {
     if (!p || room.phase !== "playing") return;
     const team = room.teams.find(t => t.id === p.teamId);
     if (!team) return;
-    const value = Math.max(-1, Math.min(1, Number(p.axis === "vertical" ? input?.y : input?.x) || 0));
-    if (p.axis === "vertical") team.dy = value;
-    else team.dx = value;
+    if (p.axis === "both") {
+      team.dx = Math.max(-1, Math.min(1, Number(input?.x) || 0));
+      team.dy = Math.max(-1, Math.min(1, Number(input?.y) || 0));
+    } else {
+      const value = Math.max(-1, Math.min(1, Number(p.axis === "vertical" ? input?.y : input?.x) || 0));
+      if (p.axis === "vertical") team.dy = value;
+      else team.dx = value;
+    }
   });
 
   socket.on("disconnect", () => leaveRoom(socket));
 });
 
 function tick(room) {
+  if (room.phase === "countdown") {
+    if (Date.now() >= room.countdownEndsAt) startGame(room);
+    return;
+  }
   if (room.phase !== "playing") return;
   const now = Date.now();
   if (now >= room.endsAt) return finishGame(room);
   const dtSeconds = Math.min(0.1, Math.max(0.01, (now - (room.lastTickAt || now - TICK_MS)) / 1000));
   room.lastTickAt = now;
   updateInkTraps(room, now);
-  stepPhysics(room, now, dtSeconds);
+  const collisions = stepPhysics(room, now, dtSeconds);
+  for (const collision of collisions) {
+    io.to(room.code).emit("game:collision", { id: collision.id });
+  }
   updatePokeballs(room, now);
 
-  for (const itemType of ITEM_TYPES) {
-    if (now >= room.itemSpawnAt[itemType.type]) {
-      if (room.items.length < ITEM_MAX_ACTIVE) {
-        room.items.push(spawnItem(itemType.type, now));
-      }
-      room.itemSpawnAt[itemType.type] = now + getItemSpawnDelay(itemType.type);
+  const itemCountBeforeCollection = room.items.length;
+  for (let i = room.items.length - 1; i >= 0; i--) {
+    const item = room.items[i];
+    if (Number.isFinite(item.expiresAt) && now >= item.expiresAt) {
+      room.items.splice(i, 1);
     }
   }
 
   for (let i = room.items.length - 1; i >= 0; i--) {
     const item = room.items[i];
-    if (now >= item.expiresAt) {
-      room.items.splice(i, 1);
-      continue;
-    }
     for (const team of room.teams) {
       if (Math.hypot(team.x - item.x, team.y - item.y) < 42) {
         team.score += item.points;
@@ -428,6 +512,56 @@ function tick(room) {
       }
     }
   }
+
+  const maxItems = getRoomItemLimit(room);
+  const minimumAdditions = spawnItemsToMeetMatchMinimums(
+    room.items,
+    now,
+    room.itemSpawnCounts,
+    room.itemMinimumSpawnAt,
+    maxItems,
+    { permanent: ITEM_SPAWN_MODE === "minimum" }
+  );
+  room.items.push(...minimumAdditions);
+
+  if (ITEM_SPAWN_MODE === "minimum") {
+    const eligibleTypes = ITEM_TYPES.filter(itemType =>
+      room.itemSpawnCounts[itemType.type] >= MINIMUM_MATCH_SPAWNS[itemType.type]
+    );
+    const targetCount = Math.min(maxItems, itemCountBeforeCollection + minimumAdditions.length);
+    const additions = spawnWeightedItemsToCapacity(
+      room.items,
+      targetCount,
+      Math.random,
+      eligibleTypes,
+      { permanent: true }
+    );
+    room.items.push(...additions);
+    for (const item of additions) room.itemSpawnCounts[item.type]++;
+  } else {
+    const missingFirstRareSpawns = ITEM_TYPES.filter(itemType =>
+      MINIMUM_MATCH_SPAWNS[itemType.type] > 1 && room.itemSpawnCounts[itemType.type] === 0
+    ).length;
+    const commonSpawnLimit = maxItems - missingFirstRareSpawns;
+    for (const itemType of ITEM_TYPES) {
+      if (now >= room.itemSpawnAt[itemType.type]) {
+        const isRareQuotaItem = MINIMUM_MATCH_SPAWNS[itemType.type] > 1;
+        const canSpawnRare = !isRareQuotaItem ||
+          (room.itemSpawnCounts[itemType.type] < MINIMUM_MATCH_SPAWNS[itemType.type] &&
+            now >= room.itemMinimumSpawnAt[itemType.type] &&
+            (missingFirstRareSpawns === 0 || room.itemSpawnCounts[itemType.type] === 0));
+        if (canSpawnRare && room.items.length < (isRareQuotaItem ? maxItems : commonSpawnLimit)) {
+          room.items.push(spawnItem(itemType.type));
+          room.itemSpawnCounts[itemType.type]++;
+          if (isRareQuotaItem && room.itemSpawnCounts[itemType.type] < MINIMUM_MATCH_SPAWNS[itemType.type]) {
+            room.itemMinimumSpawnAt[itemType.type] = now + getItemSpawnDelay(itemType.type);
+          }
+        }
+        room.itemSpawnAt[itemType.type] = now + getItemSpawnDelay(itemType.type);
+      }
+    }
+  }
+
   if (now % 100 < TICK_MS) emitRoom(room);
   io.to(room.code).volatile.emit("game:state", {
     teams: room.teams.map(t => ({ id: t.id, name: t.name, color: t.color, x: t.x, y: t.y, score: t.score,

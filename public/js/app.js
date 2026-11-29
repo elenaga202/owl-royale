@@ -7,22 +7,47 @@ const captureIcon = document.createElement("img");
 captureIcon.src = "/assets/icons/pokeball_captured.gif";
 captureIcon.alt = "";
 captureIcon.className = "capture-icon";
+const sounds = {
+  collision: new Audio("/assets/sounds/choque.mp3"),
+  finish: new Audio("/assets/sounds/FinPartida.mp3"),
+  captureClick: new Audio("/assets/sounds/click.mp3"),
+  ink: new Audio("/assets/sounds/pop.mp3"),
+  capture: new Audio("/assets/sounds/pokeball_open.mp3")
+};
+Object.values(sounds).forEach(sound => {
+  sound.preload = "auto";
+  sound.volume = 0.7;
+});
 const screens = ["home", "lobby", "controller", "display"];
 let room = null, myId = null, isHost = false, role = null, currentState = null;
 let myTeamId = null, myAxis = null, input = { x: 0, y: 0 }, inputTimer = null, toastTimer = null;
 let isCaptured = false;
+let hasStartedGame = false;
+let countdownInterval = null;
 let fallbackFullscreenTarget = null;
 let fullscreenTransition = false;
+let mobileGameViewRequested = false;
 
 function showScreen(name) { screens.forEach(s => $(s).classList.toggle("active", s === name)); role = name; }
 function toast(message) { const el = $("toast"); el.textContent = message; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2600); }
+function playSound(name) {
+  const sound = sounds[name];
+  const playback = sound.cloneNode();
+  playback.volume = sound.volume;
+  playback.play().catch(error => console.warn(`Could not play ${name} sound:`, error));
+}
 function askName(defaultName = "Piloto") { const value = prompt("¿Cómo te llamas?", defaultName); return value === null ? null : (value || defaultName).trim().slice(0, 16); }
 function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function getFullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement || fallbackFullscreenTarget; }
 function updateFullscreenButtons() {
   document.querySelectorAll(".fullscreen-btn").forEach(button => {
     const target = button.closest(".arena-wrap, .mobile-arena-wrap");
-    const active = !!target && getFullscreenElement() === target;
+    const active = !!target && (
+      getFullscreenElement() === target ||
+      ((getFullscreenElement() === document.documentElement || getFullscreenElement() === document) &&
+        !!target.closest("#controller")) ||
+      (document.body.classList.contains("mobile-fullscreen-fallback") && !!target.closest("#controller"))
+    );
     button.textContent = active ? "×" : "⛶";
     button.setAttribute("aria-label", active ? "Salir de pantalla completa" : "Activar pantalla completa");
     button.title = active ? "Salir de pantalla completa" : "Pantalla completa";
@@ -42,17 +67,93 @@ function clearFallbackFullscreen() {
   fallbackFullscreenTarget = null;
   updateFullscreenButtons();
 }
+function isMobileScreen() {
+  return window.matchMedia("(max-width: 700px)").matches;
+}
+async function lockLandscapeOrientation() {
+  const orientation = window.screen?.orientation;
+  if (!isMobileScreen() || typeof orientation?.lock !== "function") return;
+  try {
+    await orientation.lock("landscape");
+  } catch (error) {
+    console.warn("Could not lock screen orientation to landscape:", error);
+  }
+}
+function prepareMobileGameView() {
+  if (!isMobileScreen()) return;
+  mobileGameViewRequested = true;
+  document.body.classList.add("mobile-game-fullscreen");
+
+  const root = document.documentElement;
+  const requestFullscreen = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (document.fullscreenElement === root || document.webkitFullscreenElement === root) {
+    lockLandscapeOrientation();
+    return;
+  }
+  if (!requestFullscreen) {
+    document.body.classList.add("mobile-fullscreen-fallback");
+    $("readyStatus").textContent = "Pantalla completa no disponible. Gira el móvil para jugar en horizontal.";
+    return;
+  }
+
+  try {
+    Promise.resolve(requestFullscreen.call(root))
+      .then(lockLandscapeOrientation)
+      .catch(error => {
+        console.warn("Could not enter fullscreen for the mobile game:", error);
+        document.body.classList.add("mobile-fullscreen-fallback");
+        $("readyStatus").textContent = "Pantalla completa no disponible. Gira el móvil para jugar en horizontal.";
+      });
+  } catch (error) {
+    console.warn("Could not enter fullscreen for the mobile game:", error);
+    document.body.classList.add("mobile-fullscreen-fallback");
+    $("readyStatus").textContent = "Pantalla completa no disponible. Gira el móvil para jugar en horizontal.";
+  }
+}
+function handleFullscreenChange() {
+  if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+    window.screen?.orientation?.unlock?.();
+    mobileGameViewRequested = false;
+    document.body.classList.remove("mobile-game-fullscreen");
+  } else if (mobileGameViewRequested) {
+    document.body.classList.add("mobile-game-fullscreen");
+  }
+  updateFullscreenButtons();
+}
 async function toggleFullscreen(button) {
   const target = button.closest(".arena-wrap, .mobile-arena-wrap");
   if (!target || fullscreenTransition) return;
   fullscreenTransition = true;
   try {
+    if (document.body.classList.contains("mobile-fullscreen-fallback") && target.closest("#controller")) {
+      document.body.classList.remove("mobile-fullscreen-fallback");
+      document.body.classList.remove("mobile-game-fullscreen");
+      mobileGameViewRequested = false;
+      updateFullscreenButtons();
+      return;
+    }
+
     if (fallbackFullscreenTarget === target) {
       clearFallbackFullscreen();
       return;
     }
 
     const activeElement = document.fullscreenElement || document.webkitFullscreenElement;
+    if ((activeElement === document.documentElement || activeElement === document) &&
+      target.closest("#controller")) {
+      const exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
+      if (!exitFullscreen) {
+        toast("No se pudo salir de la pantalla completa.");
+        return;
+      }
+      try {
+        await exitFullscreen.call(document);
+      } catch (error) {
+        console.error("Failed to exit fullscreen:", error);
+        toast("No se pudo salir de la pantalla completa.");
+      }
+      return;
+    }
     if (activeElement === target) {
       const exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
       if (!exitFullscreen) {
@@ -80,6 +181,7 @@ async function toggleFullscreen(button) {
     }
     try {
       await requestFullscreen.call(target);
+      await lockLandscapeOrientation();
     } catch (error) {
       console.warn("Native fullscreen unavailable; using immersive mode:", error);
       setFallbackFullscreen(target);
@@ -91,25 +193,45 @@ async function toggleFullscreen(button) {
 document.querySelectorAll(".fullscreen-btn").forEach(button => {
   button.addEventListener("click", () => toggleFullscreen(button));
 });
-document.addEventListener("fullscreenchange", updateFullscreenButtons);
-document.addEventListener("webkitfullscreenchange", updateFullscreenButtons);
+document.addEventListener("fullscreenchange", handleFullscreenChange);
+document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && fallbackFullscreenTarget) clearFallbackFullscreen();
 });
 
 function updateRoom(data) {
   currentState = data; room = data.code; isHost = data.hostId === myId;
+  const isIndividual = data.mode === "individual";
   $("lobbyCode").textContent = room; $("displayCode").textContent = "SALA " + room;
   $("displayLobbyCode").textContent = room; $("controllerRoom").textContent = "SALA " + room;
+  $("lobbyDescription").textContent = isIndividual
+    ? "En modo individual, cada persona controla por completo un búho. No hace falta llenar todos los búhos."
+    : "Formad parejas: cada búho necesita un piloto vertical y otro horizontal. No hace falta llenar todos los búhos.";
+  $("controllerModeHint").textContent = isIndividual
+    ? "Tu plaza se asignará automáticamente. En modo individual, cada persona controla un búho."
+    : "Tu plaza se asignará automáticamente. Cada búho necesita dos pilotos: uno vertical y otro horizontal.";
+  $("controllerTip").textContent = isIndividual
+    ? "¡Controlas todo el movimiento! Recoge notas, discos y txakoli."
+    : "¡Coordínate con tu compañero! Recoged notas, discos y txakoli.";
+  $("displayModeHint").textContent = isIndividual
+    ? "Hasta cuatro búhos · Una persona por equipo · ¡Control total del movimiento!"
+    : "Hasta cuatro búhos · Dos pilotos por equipo · ¡Preparad los ejes!";
   $("startBtn").classList.toggle("hidden", !isHost);
   $("viewerStartBtn").classList.toggle("hidden", !isHost || role !== "display" || data.phase !== "lobby");
-  $("lobbyHint").textContent = isHost
-    ? "Cada búho que juegue necesita sus dos pilotos listos; no hace falta llenar todos los búhos."
-    : "Busca tu compañero de búho; no es necesario llenar los demás equipos.";
+  $("lobbyHint").textContent = isIndividual
+    ? "Cada persona controla un búho; todos los jugadores presentes deben estar listos."
+    : isHost
+      ? "Cada búho que juegue necesita sus dos pilotos listos; no hace falta llenar todos los búhos."
+      : "Busca tu compañero de búho; no es necesario llenar los demás equipos.";
   $("playerSlots").innerHTML = ""; $("displayPlayers").innerHTML = "";
   (data.teams || []).forEach(team => {
-    const card = document.createElement("div"); card.className = "team-slot-card";
-    const pilots = ["vertical", "horizontal"].map(axis => {
+    const card = document.createElement("div"); card.className = `team-slot-card${isIndividual ? " individual" : ""}`;
+    const pilotAxes = isIndividual ? ["individual"] : ["vertical", "horizontal"];
+    const pilots = pilotAxes.map(axis => {
+      if (axis === "individual") {
+        const p = team.pilots?.individual;
+        return `<div class="pilot-slot"><span>🕹 Control total</span><strong>${p ? escapeHtml(p.name) : "Plaza libre"}</strong><small>${p ? (p.ready ? "LISTO" : "PREPARÁNDOSE") : "Esperando jugador"}</small></div>`;
+      }
       const p = team.pilots?.[axis];
       const axisLabel = axis === "vertical" ? "↕ Vertical" : "↔ Horizontal";
       return `<div class="pilot-slot"><span>${axisLabel}</span><strong>${p ? escapeHtml(p.name) : "Plaza libre"}</strong><small>${p ? (p.ready ? "LISTO" : "PREPARÁNDOSE") : "Esperando piloto"}</small></div>`;
@@ -117,7 +239,9 @@ function updateRoom(data) {
     card.innerHTML = `<h3><span style="color:${team.color}">●</span> ${escapeHtml(team.name)}</h3><div class="pilot-slots">${pilots}</div>`;
     $("playerSlots").appendChild(card);
     const d = document.createElement("div"); d.className = "display-player";
-    d.innerHTML = `<span style="color:${team.color}">●</span> ${escapeHtml(team.name)} · ${team.pilots?.vertical ? "↕ " + escapeHtml(team.pilots.vertical.name) : "↕ —"} · ${team.pilots?.horizontal ? "↔ " + escapeHtml(team.pilots.horizontal.name) : "↔ —"}`;
+    d.innerHTML = isIndividual
+      ? `<span style="color:${team.color}">●</span> ${escapeHtml(team.name)} · 🕹 ${escapeHtml(team.pilots?.individual?.name || "—")}`
+      : `<span style="color:${team.color}">●</span> ${escapeHtml(team.name)} · ${team.pilots?.vertical ? "↕ " + escapeHtml(team.pilots.vertical.name) : "↕ —"} · ${team.pilots?.horizontal ? "↔ " + escapeHtml(team.pilots.horizontal.name) : "↔ —"}`;
     $("displayPlayers").appendChild(d);
   });
   const me = (data.players || []).find(p => p.id === myId);
@@ -125,7 +249,8 @@ function updateRoom(data) {
     myTeamId = me.teamId; myAxis = me.axis;
     $("myName").textContent = me.name; $("myScore").textContent = me.score;
     $("myTeam").textContent = me.teamName;
-    $("myRole").textContent = me.axis === "vertical" ? "PILOTO VERTICAL · ↑ ↓" : "PILOTO HORIZONTAL · ← →";
+    $("myRole").textContent = me.axis === "both" ? "CONTROL TOTAL · ↑ ↓ ← →"
+      : me.axis === "vertical" ? "PILOTO VERTICAL · ↑ ↓" : "PILOTO HORIZONTAL · ← →";
     $("readyStatus").textContent = me.ready ? "¡Estás listo!" : "Aún no has confirmado.";
     $("readyBtn").textContent = me.ready ? "Quitar listo" : "Estoy listo";
   }
@@ -135,7 +260,8 @@ function createRoom(mode) {
   $("createOptions").classList.add("hidden");
   const name = mode === "player" ? askName("Anfitrión") : null;
   if (mode === "player" && name === null) return;
-  socket.emit("room:create", { name, mode }, res => {
+  const gameMode = document.querySelector('input[name="gameMode"]:checked')?.value || "dual";
+  socket.emit("room:create", { name, mode, gameMode }, res => {
     if (!res.ok) return toast("No se pudo crear la sala.");
     myId = res.hostId;
     room = res.code;
@@ -146,15 +272,22 @@ function createRoom(mode) {
     if (mode === "viewer") renderDisplayLobby({ code: room, teams: [] });
   });
 }
-$("createBtn").onclick = () => $("createOptions").classList.toggle("hidden");
+$("createBtn").onclick = () => {
+  $("home-actions").classList.add("hidden");
+  $("createOptions").classList.toggle("hidden");
+};
 $("createPlayerBtn").onclick = () => createRoom("player");
 $("createViewerBtn").onclick = () => createRoom("viewer");
-$("cancelCreate").onclick = () => $("createOptions").classList.add("hidden");
+$("cancelCreate").onclick = () => {
+  $("home-actions").classList.remove("hidden");
+  $("createOptions").classList.add("hidden");
+};
 $("viewerStartBtn").onclick = () => socket.emit("game:start");
 $("developerModeBtn").onclick = () => $("developerOptions").classList.toggle("hidden");
 $("developerPlayerBtn").onclick = () => startDeveloperMode("player");
 $("developerViewerBtn").onclick = () => startDeveloperMode("viewer");
 function startDeveloperMode(mode) {
+  if (mode === "player") prepareMobileGameView();
   socket.emit("developer:start", { mode }, res => {
     if (!res.ok) return toast(res.error || "No se pudo iniciar el modo developer.");
     room = res.code;
@@ -163,10 +296,17 @@ function startDeveloperMode(mode) {
     myTeamId = res.teamId || null;
     myAxis = res.axis || null;
     showScreen(mode === "player" ? "controller" : "display");
+    if (mode === "player") showControllerPreview();
   });
 }
-$("showJoinBtn").onclick = () => $("joinForm").classList.remove("hidden");
-$("cancelJoin").onclick = () => $("joinForm").classList.add("hidden");
+$("showJoinBtn").onclick = () => {
+  $("home-actions").classList.add("hidden");
+  $("joinForm").classList.remove("hidden");
+};
+$("cancelJoin").onclick = () => {
+  $("home-actions").classList.remove("hidden");
+  $("joinForm").classList.add("hidden");
+};
 $("joinForm").onsubmit = e => {
   e.preventDefault();
   const name = $("joinName").value.trim() || "Piloto";
@@ -175,6 +315,7 @@ $("joinForm").onsubmit = e => {
     if (!res.ok) return toast(res.error);
     myId = res.playerId; room = res.code; myTeamId = res.teamId; myAxis = res.axis; isHost = false;
     $("joinForm").classList.add("hidden"); showScreen("controller");
+    showControllerPreview();
   });
 };
 $("displayBtn").onclick = () => {
@@ -185,19 +326,71 @@ $("displayBtn").onclick = () => {
   });
 };
 $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(room); toast("Código copiado."); } catch { toast("Código: " + room); } };
-$("startBtn").onclick = () => socket.emit("game:start");
-$("readyBtn").onclick = () => socket.emit("player:ready");
+$("startBtn").onclick = () => {
+  if (myId) prepareMobileGameView();
+  socket.emit("game:start");
+};
+$("readyBtn").onclick = () => {
+  prepareMobileGameView();
+  socket.emit("player:ready");
+};
 $("newGameBtn").onclick = () => location.reload();
+
+function showControllerPreview() {
+  $("waitingController").classList.add("hidden");
+  $("playingController").classList.remove("hidden");
+  $("playingController").classList.remove("game-active");
+  $("controllerCountdown").textContent = "01:30";
+  if (isMobileScreen()) {
+    $("controller").classList.add("mobile-landscape-required");
+  }
+}
+
+function showGameCountdown(remainingMs) {
+  if (!Number.isFinite(remainingMs)) return;
+  const endsAt = Date.now() + remainingMs;
+  clearInterval(countdownInterval);
+  const countdown = $("gameCountdown");
+  countdown.classList.remove("hidden");
+  const update = () => {
+    const seconds = Math.ceil((endsAt - Date.now()) / 1000);
+    countdown.textContent = seconds > 0 ? String(seconds) : "¡YA!";
+  };
+  update();
+  countdownInterval = setInterval(update, 100);
+}
+function clearGameCountdown() {
+  clearInterval(countdownInterval);
+  countdownInterval = null;
+  $("gameCountdown").classList.add("hidden");
+}
 
 socket.on("room:update", data => {
   updateRoom(data);
   if (role === "display" && data.phase === "lobby") renderDisplayLobby(data);
 });
+socket.on("game:countdown", ({ remainingMs } = {}) => {
+  if (role === "lobby" && isHost && myId) {
+    prepareMobileGameView();
+    showScreen("controller");
+    showControllerPreview();
+  } else if (role === "controller") {
+    showControllerPreview();
+  }
+  showGameCountdown(remainingMs);
+});
+socket.on("game:collision", () => playSound("collision"));
+socket.on("game:capture", () => playSound("captureClick"));
+socket.on("game:ink", () => playSound("ink"));
 socket.on("game:started", () => {
+  hasStartedGame = true;
+  clearGameCountdown();
   $("displayLobby").classList.add("hidden"); $("results").classList.add("hidden"); $("arenaWrap").classList.remove("hidden");
   if (role === "lobby" && isHost) showScreen("controller");
   if (role === "controller") {
-    $("waitingController").classList.add("hidden"); $("playingController").classList.remove("hidden"); $("finishedController").classList.add("hidden");
+    showControllerPreview();
+    $("playingController").classList.add("game-active");
+    $("finishedController").classList.add("hidden");
     configureJoystick(); startInputLoop();
   }
   if (role === "display") { $("displayLobby").classList.add("hidden"); $("results").classList.add("hidden"); $("arenaWrap").classList.remove("hidden"); }
@@ -213,13 +406,13 @@ socket.on("game:state", state => {
   const captured = me?.capturedUntil > Date.now();
 
   if (role === "display") {
-    drawArena(state, "arena");
+    drawArena(state, "arena", () => playSound("capture"));
     $("timer").textContent = formatTime(state.timeLeft);
     renderScoreboard(teams, "scoreboard");
   }
 
   if (role === "controller") {
-    drawArena(state, "playerArena");
+    drawArena(state, "playerArena", () => playSound("capture"));
 
     if (captured) {
       $("controllerCountdown").replaceChildren(
@@ -232,10 +425,15 @@ socket.on("game:state", state => {
 
     renderScoreboard(teams, "playerScoreboard");
   }
-  
+
 });
 socket.on("game:finished", ({ ranking }) => {
+  if (hasStartedGame) playSound("finish");
+  hasStartedGame = false;
   stopInputLoop();
+  document.body.classList.remove("mobile-fullscreen-fallback", "mobile-game-fullscreen");
+  mobileGameViewRequested = false;
+  $("controller").classList.remove("mobile-landscape-required");
   if (fallbackFullscreenTarget) clearFallbackFullscreen();
   else if (document.fullscreenElement || document.webkitFullscreenElement) {
     const exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
@@ -246,12 +444,19 @@ socket.on("game:finished", ({ ranking }) => {
       });
     }
   }
+  const winner = ranking[0];
+  const rankingHtml = ranking.map(p => `<div class="rank-row"><span>${p.rank === 1 ? "🏆" : p.rank + ". "} ${escapeHtml(p.name)}<small class="rank-pilots">${(p.pilots || []).map(escapeHtml).join(" + ")}</small></span><span>${p.score} pts</span></div>`).join("");
+
   if (role === "display") {
     $("arenaWrap").classList.add("hidden"); $("displayLobby").classList.add("hidden"); $("results").classList.remove("hidden");
-    const winner = ranking[0];
     $("winnerTitle").textContent = winner ? `${winner.name.toUpperCase()} · GRAN MAESTRO DEL TXAKOLI` : "¡GRAN FIESTA!";
-    $("ranking").innerHTML = ranking.map(p => `<div class="rank-row"><span>${p.rank === 1 ? "🏆" : p.rank + ". "} ${escapeHtml(p.name)}<small class="rank-pilots">${(p.pilots || []).map(escapeHtml).join(" + ")}</small></span><span>${p.score} pts</span></div>`).join("");
-  } else { $("playingController").classList.add("hidden"); $("finishedController").classList.remove("hidden"); }
+    $("ranking").innerHTML = rankingHtml;
+  } else if (role === "controller") {
+    $("playingController").classList.add("hidden");
+    $("finishedController").classList.remove("hidden");
+    $("finishedWinner").textContent = winner ? `${winner.name.toUpperCase()} · GRAN MAESTRO DEL TXAKOLI` : "¡GRAN FIESTA!";
+    $("finishedRanking").innerHTML = rankingHtml;
+  }
 });
 socket.on("connect_error", () => toast("No se pudo conectar con el servidor."));
 socket.on("room:error", msg => toast(msg));
@@ -259,7 +464,13 @@ socket.on("room:error", msg => toast(msg));
 function renderDisplayLobby(data) {
   $("displayLobby").classList.remove("hidden"); $("arenaWrap").classList.add("hidden"); $("results").classList.add("hidden");
   $("displayLobbyCode").textContent = data.code; $("displayUrl").textContent = location.host;
-  $("displayPlayers").innerHTML = (data.teams || []).map(t => `<div class="display-player"><span style="color:${t.color}">●</span> ${escapeHtml(t.name)} · ↕ ${escapeHtml(t.pilots?.vertical?.name || "—")} · ↔ ${escapeHtml(t.pilots?.horizontal?.name || "—")}</div>`).join("");
+  const isIndividual = data.mode === "individual";
+  $("displayModeHint").textContent = isIndividual
+    ? "Hasta cuatro búhos · Una persona por equipo · ¡Control total del movimiento!"
+    : "Hasta cuatro búhos · Dos pilotos por equipo · ¡Preparad los ejes!";
+  $("displayPlayers").innerHTML = (data.teams || []).map(t => `<div class="display-player"><span style="color:${t.color}">●</span> ${escapeHtml(t.name)} · ${isIndividual
+    ? "🕹 " + escapeHtml(t.pilots?.individual?.name || "—")
+    : "↕ " + escapeHtml(t.pilots?.vertical?.name || "—") + " · ↔ " + escapeHtml(t.pilots?.horizontal?.name || "—")}</div>`).join("");
 }
 function startInputLoop() {
   stopInputLoop();
