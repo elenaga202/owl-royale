@@ -10,6 +10,7 @@ const SLIP_DECAY = 0.94;
 function stepPhysics(room, now, dtSeconds) {
   const dt = Math.min(0.1, Math.max(0, dtSeconds));
   const decay = Math.pow(0.78, dt / 0.05);
+  const bounds = room.playArea || { x: 0, y: 0, w: ARENA.w, h: ARENA.h };
 
   for (const team of room.teams) {
     if (team.capturedUntil && now < team.capturedUntil) {
@@ -42,8 +43,8 @@ function stepPhysics(room, now, dtSeconds) {
       team.knockbackY = (team.knockbackY || 0) * decay;
     }
 
-    team.x = Math.max(OWL_RADIUS, Math.min(ARENA.w - OWL_RADIUS, team.x));
-    team.y = Math.max(OWL_RADIUS, Math.min(ARENA.h - OWL_RADIUS, team.y));
+    team.x = Math.max(bounds.x + OWL_RADIUS, Math.min(bounds.x + bounds.w - OWL_RADIUS, team.x));
+    team.y = Math.max(bounds.y + OWL_RADIUS, Math.min(bounds.y + bounds.h - OWL_RADIUS, team.y));
   }
 
   const collisions = [];
@@ -68,6 +69,10 @@ function stepPhysics(room, now, dtSeconds) {
 
       a.x -= nx * correction; a.y -= ny * correction;
       b.x += nx * correction; b.y += ny * correction;
+      a.x = Math.max(bounds.x + OWL_RADIUS, Math.min(bounds.x + bounds.w - OWL_RADIUS, a.x));
+      a.y = Math.max(bounds.y + OWL_RADIUS, Math.min(bounds.y + bounds.h - OWL_RADIUS, a.y));
+      b.x = Math.max(bounds.x + OWL_RADIUS, Math.min(bounds.x + bounds.w - OWL_RADIUS, b.x));
+      b.y = Math.max(bounds.y + OWL_RADIUS, Math.min(bounds.y + bounds.h - OWL_RADIUS, b.y));
 
       if (!a.slippingUntil || now >= a.slippingUntil) {
         a.knockbackX = (a.knockbackX || 0) - nx * KNOCKBACK_SPEED;

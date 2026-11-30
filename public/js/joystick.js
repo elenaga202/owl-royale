@@ -14,6 +14,7 @@ export function createJoystick({ onChange, instructionElementId = "joystickInstr
 
   function reset() {
     pointerId = null;
+    joystick?.classList.remove("is-active");
     if (stick) stick.style.transform = "translate(0px,0px)";
     send(0, 0);
   }
@@ -58,6 +59,7 @@ export function createJoystick({ onChange, instructionElementId = "joystickInstr
       if (pointerId !== null || !event.isPrimary || event.button !== 0) return;
       event.preventDefault();
       pointerId = event.pointerId;
+      joystick.classList.add("is-active");
       joystick.setPointerCapture(pointerId);
       move(event);
     });

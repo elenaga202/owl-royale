@@ -80,15 +80,27 @@
         <div><small>TU BÚHO</small><strong id="myTeam">Búho amarillo</strong><small>PUNTOS <b id="myScore">0</b></small></div>
       </div>
       <div id="waitingController" class="waiting-card">
-        <div class="big-owl">🦉</div><h2>¡Ya estás dentro!</h2>
+        <div id="waitingTeam" class="waiting-team hidden">
+          <span class="waiting-team-owl" aria-hidden="true">🦉</span>
+          <small>Tu búho</small>
+          <strong id="waitingTeamName">Búho</strong>
+        </div>
+        <div class="big-owl" id="waitingDefaultOwl">🦉</div><h2>¡Ya estás dentro!</h2>
         <p id="controllerModeHint">Tu plaza se asignará automáticamente. Cada búho necesita dos pilotos: uno vertical y otro horizontal.</p>
       </div>
       <div id="playingController" class="playing-controller hidden">
+        <div id="controllerTeamBanner" class="controller-team-banner hidden">
+          <span class="controller-team-owl" aria-hidden="true">🦉</span>
+          <span><small>Tu búho</small><strong id="controllerTeamName">Búho</strong></span>
+        </div>
         <div class="mobile-game-hud"><strong id="controllerCountdown">01:30</strong><div id="playerScoreboard" class="scoreboard"></div><button id="readyBtn" class="btn primary">Estoy listo</button></div>
         <p id="readyStatus" class="hint">Aún no has confirmado.</p>
         <div class="mobile-arena-wrap">
           <canvas id="playerArena" width="600" height="372"></canvas>
           <button class="fullscreen-btn" type="button" aria-label="Activar pantalla completa" aria-pressed="false" title="Pantalla completa">⛶</button>
+          <div id="inkObscuration" class="ink-obscuration hidden" aria-hidden="true">
+            <img src="/assets/icons/tinta.png" alt="">
+          </div>
           <div class="joystick axis-vertical" id="joystick"><div class="axis-guide">↕</div><div class="stick" id="stick"></div></div>
         </div>
         <div id="joystickInstruction" class="joystick-instruction">TÚ CONTROLAS ARRIBA Y ABAJO</div>
@@ -108,10 +120,10 @@
         <button id="viewerStartBtn" class="btn primary hidden">¡Empezar partida!</button>
       </div>
       <div id="arenaWrap" class="arena-wrap hidden">
-        <div class="game-hud"><div id="timer" class="timer">01:30</div><div class="hud-title">¡ATRAPA EL TXAKOLI!</div><div id="scoreboard" class="scoreboard"></div></div>
+        <div class="game-hud"><div id="timer" class="timer">0:60</div><div class="hud-title">¡A JUGAR!</div><div id="scoreboard" class="scoreboard"></div></div>
         <canvas id="arena" width="600" height="372"></canvas>
         <button class="fullscreen-btn" type="button" aria-label="Activar pantalla completa" aria-pressed="false" title="Pantalla completa">⛶</button>
-        <div class="arena-footer">♪ HUEVO +1 &nbsp; ● POKÉBALL +2 &nbsp; ♫ TOKIOHOTEL +3 &nbsp; 🍾 TXAKOLI +5 &nbsp; ★ Miguel +10</div>
+        <div class="arena-footer">♪ HUEVO +1 &nbsp; ● BAMBA +2 &nbsp; ♫ TOKIOHOTEL +3 &nbsp; 🍾 TXAKOLI +5 &nbsp; ★ MIGUEL +10</div>
       </div>
       <div id="results" class="results hidden"><div class="result-confetti">🎉 ✨ 🎊</div><p class="eyebrow">MISIÓN CUMPLIDA</p><h1>¡FELIZ CUMPLEAÑOS!</h1><div id="winnerOwl" class="winner-owl">🦉</div><h2 id="winnerTitle">GRAN MAESTRO DEL TXAKOLI</h2><div id="ranking" class="ranking"></div><p class="birthday-line">Ahora deja el mando, coge una copa y disfruta de tu día. ¡Zorionak!</p><button id="newGameBtn" class="btn primary">Volver al lobby</button></div>
     </section>

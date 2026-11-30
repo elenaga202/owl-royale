@@ -35,15 +35,15 @@ function getMaxItemsForOwls(owlCount, maxItems = MAX_ITEMS_ON_SCREEN) {
   return Math.ceil(maxItems * owlCount / TEAM_CONFIG.length);
 }
 
-function spawnItem(type, now = Date.now(), { permanent = false } = {}) {
+function spawnItem(type, now = Date.now(), { permanent = false, playArea = ARENA } = {}) {
   const itemType = ITEM_TYPES.find(item => item.type === type);
   if (!itemType) throw new Error(`Unknown collectible type: ${type}`);
   const lifetime = permanent ? null :
     ITEM_LIFETIME_MIN_MS + Math.random() * (ITEM_LIFETIME_MAX_MS - ITEM_LIFETIME_MIN_MS);
   const item = {
     id: crypto.randomUUID(),
-    x: 35 + Math.random() * (ARENA.w - 70),
-    y: 35 + Math.random() * (ARENA.h - 70),
+    x: playArea.x + 35 + Math.random() * (playArea.w - 70),
+    y: playArea.y + 35 + Math.random() * (playArea.h - 70),
     type: itemType.type,
     points: itemType.points,
     color: itemType.color,
@@ -62,7 +62,7 @@ function spawnWeightedItemsToCapacity(
   maxItems = MAX_ITEMS_ON_SCREEN,
   random = Math.random,
   eligibleTypes = ITEM_TYPES,
-  { permanent = false } = {}
+  { permanent = false, playArea = ARENA } = {}
 ) {
   const additions = [];
   const activeCounts = new Map(ITEM_TYPES.map(itemType => [itemType.type, 0]));
@@ -89,23 +89,30 @@ function spawnWeightedItemsToCapacity(
       }
     }
 
-    additions.push(spawnItem(selected.type, Date.now(), { permanent }));
+    additions.push(spawnItem(selected.type, Date.now(), { permanent, playArea }));
     activeCounts.set(selected.type, activeCounts.get(selected.type) + 1);
   }
   return additions;
 }
 
-function spawnInitialItems(maxItems, { permanent = false } = {}) {
+function spawnInitialItems(maxItems, { permanent = false, playArea = ARENA } = {}) {
   const commonTypes = ITEM_TYPES.filter(itemType => itemType.points <= 3);
-  const initialItems = commonTypes.map(itemType => spawnItem(itemType.type, Date.now(), { permanent }));
+  const initialItems = commonTypes.map(itemType => spawnItem(itemType.type, Date.now(), { permanent, playArea }));
   if (maxItems <= initialItems.length) return initialItems.slice(0, maxItems);
   return [
     ...initialItems,
-    ...spawnWeightedItemsToCapacity(initialItems, maxItems, Math.random, commonTypes, { permanent })
+    ...spawnWeightedItemsToCapacity(initialItems, maxItems, Math.random, commonTypes, { permanent, playArea })
   ];
 }
 
-function spawnItemsToMeetMatchMinimums(items, now, spawnCounts, nextSpawnAt, maxItems, { permanent = false } = {}) {
+function spawnItemsToMeetMatchMinimums(
+  items,
+  now,
+  spawnCounts,
+  nextSpawnAt,
+  maxItems,
+  { permanent = false, playArea = ARENA } = {}
+) {
   const additions = [];
   const activeCounts = new Map(ITEM_TYPES.map(itemType => [itemType.type, 0]));
   for (const item of items) {
@@ -139,7 +146,7 @@ function spawnItemsToMeetMatchMinimums(items, now, spawnCounts, nextSpawnAt, max
       return candidateProgress < selectedProgress ? candidate : selected;
     }, null);
 
-    additions.push(spawnItem(nextType.type, now, { permanent }));
+    additions.push(spawnItem(nextType.type, now, { permanent, playArea }));
     activeCounts.set(nextType.type, activeCounts.get(nextType.type) + 1);
     spawnCounts[nextType.type] = (spawnCounts[nextType.type] || 0) + 1;
     nextSpawnAt[nextType.type] = spawnCounts[nextType.type] < MINIMUM_MATCH_SPAWNS[nextType.type]

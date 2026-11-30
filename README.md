@@ -31,6 +31,8 @@ Para usar varios móviles en la misma red Wi-Fi, abre en ellos la dirección loc
 - En modo dual cada móvil recibe un joystick de un solo eje y el servidor combina ambos valores por búho.
 - En modo individual cada móvil recibe un joystick omnidireccional; el servidor permite a ese jugador mover el búho en ambos ejes.
 - Solo compiten los búhos con sus plazas completas; los equipos sin ocupar no aparecen en la partida.
+- El área jugable se centra y sus dimensiones lineales se reducen un 15% por cada búho menos: quedan al 100%, 85%, 70% o 55% del canvas con 4, 3, 2 o 1 búhos.
+- El canvas se muestra al 80% del ancho disponible, manteniendo la proporción y escalando con él todos los elementos del juego.
 - En la mecánica temporizada (`ITEM_SPAWN_MODE=timed`), cada partida empieza con hasta un huevo, una bamba y un TokioHotel; el máximo de objetos activos escala con los búhos presentes: 2, 3, 4 o 5 para 1, 2, 3 o 4 búhos. Los objetos caducan entre 4 y 6 segundos después de aparecer y parpadean durante los últimos 2.
 - En ambas mecánicas aparecen también txakoli y Miguel durante la partida, tras una espera aleatoria. Se priorizan hasta 5 apariciones de txakoli y 2 de Miguel conforme se liberan huecos; las reposiciones adicionales favorecen los objetos de menor puntuación.
 - En la mecánica de mínimo continuo (`ITEM_SPAWN_MODE=minimum`, predeterminada), el máximo total escala con los búhos presentes: 2, 3, 5 o 6 objetos para 1, 2, 3 o 4 búhos, respetando los topes por tipo: 5 huevos, 4 bambas, 3 TokioHotel, 2 txakolis y 1 Miguel. Al inicio aparecen hasta 6 objetos de menor puntuación, con una distribución parcialmente aleatoria, dejando espacio para las apariciones posteriores. En este modo, los objetos permanecen en pantalla hasta que alguien los recoge.

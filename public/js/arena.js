@@ -182,11 +182,28 @@ function updateMiguelAnimations(canvas, items) {
   }
 }
 
+function drawPlayArea(ctx, playArea, width, height) {
+  if (!playArea) return;
+  const right = playArea.x + playArea.w;
+  const bottom = playArea.y + playArea.h;
+  ctx.save();
+  ctx.fillStyle = "rgba(20, 28, 22, 0.38)";
+  ctx.fillRect(0, 0, width, playArea.y);
+  ctx.fillRect(0, bottom, width, height - bottom);
+  ctx.fillRect(0, playArea.y, playArea.x, playArea.h);
+  ctx.fillRect(right, playArea.y, width - right, playArea.h);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(playArea.x, playArea.y, playArea.w, playArea.h);
+  ctx.restore();
+}
+
 export function drawArena(state, canvasId, onCaptureAnimationEnd) {
   let entry = canvases[canvasId];
   if (!entry) { const canvas = $(canvasId); if (!canvas) return; entry = canvases[canvasId] = { canvas, ctx: canvas.getContext("2d") }; }
   const { canvas, ctx } = entry, w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
+  drawPlayArea(ctx, state.playArea, w, h);
   updateTrapAnimations(canvas, state.traps || []);
   updateMiguelAnimations(canvas, state.items || []);
   for (const item of state.items || []) {

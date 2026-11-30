@@ -161,13 +161,15 @@
   }
 
   #playerArena {
-    max-height: 68vh;
-    width: auto;
+    max-height: 54.4vh;
+    width: 100%;
     max-width: 100%;
     margin: 0 auto;
   }
 
   .mobile-arena-wrap {
+    width: min(80%, calc(54.4vh * 1000 / 620));
+    max-width: 800px;
     display: flex;
     justify-content: center;
   }
@@ -251,10 +253,17 @@ body.mobile-fullscreen-fallback #controller.active .controller-tip {
   display: none;
 }
 
+body.mobile-game-fullscreen #controller.active #playingController.game-active #controllerTeamBanner,
+body.mobile-fullscreen-fallback #controller.active #playingController.game-active #controllerTeamBanner {
+  display: none;
+}
+
 body.mobile-game-fullscreen #controller.active .mobile-arena-wrap,
 body.mobile-fullscreen-fallback #controller.active .mobile-arena-wrap {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: clamp(132px, 19vw, 150px) minmax(0, 1fr);
+  column-gap: clamp(8px, 2vw, 16px);
   flex: 1;
   place-items: center;
   width: 100%;
@@ -263,8 +272,21 @@ body.mobile-fullscreen-fallback #controller.active .mobile-arena-wrap {
   margin: 0;
 }
 
+body.mobile-game-fullscreen #controller.active .mobile-arena-wrap .joystick,
+body.mobile-fullscreen-fallback #controller.active .mobile-arena-wrap .joystick {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: center;
+  align-self: center;
+}
+
 body.mobile-game-fullscreen #controller.active #playerArena,
 body.mobile-fullscreen-fallback #controller.active #playerArena {
+  grid-column: 2;
+  grid-row: 1;
   width: auto;
   height: auto;
   max-width: 100%;

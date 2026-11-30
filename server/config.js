@@ -1,4 +1,5 @@
 const ARENA = { w: 600, h: 372 };
+const PLAY_AREA_SHRINK_PER_MISSING_OWL = 0.15;
 const GAME_MS = 60000;
 const TICK_MS = 50;
 const TEAM_CONFIG = [
@@ -9,6 +10,19 @@ const TEAM_CONFIG = [
 ];
 const AXES = ["vertical", "horizontal"];
 const MAX_PILOTS = TEAM_CONFIG.length * 2;
+
+function getPlayArea(owlCount) {
+  const activeOwls = Math.max(1, Math.min(TEAM_CONFIG.length, owlCount));
+  const scale = 1 - (TEAM_CONFIG.length - activeOwls) * PLAY_AREA_SHRINK_PER_MISSING_OWL;
+  const w = Math.round(ARENA.w * scale);
+  const h = Math.round(ARENA.h * scale);
+  return {
+    x: (ARENA.w - w) / 2,
+    y: (ARENA.h - h) / 2,
+    w,
+    h
+  };
+}
 
 function makeTeams() {
   return TEAM_CONFIG.map(team => ({
@@ -25,4 +39,13 @@ function makeTeams() {
   }));
 }
 
-module.exports = { ARENA, GAME_MS, TICK_MS, TEAM_CONFIG, AXES, MAX_PILOTS, makeTeams };
+module.exports = {
+  ARENA,
+  GAME_MS,
+  TICK_MS,
+  TEAM_CONFIG,
+  AXES,
+  MAX_PILOTS,
+  getPlayArea,
+  makeTeams
+};

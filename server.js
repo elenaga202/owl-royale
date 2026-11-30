@@ -11,7 +11,7 @@ app.use(express.static("public"));
 app.get("/health", (_, res) => res.json({ ok: true, game: "OWL ROYALE" }));
 
 const rooms = new Map();
-const { ARENA, GAME_MS, TICK_MS, AXES, MAX_PILOTS, makeTeams } = require("./server/config");
+const { ARENA, GAME_MS, TICK_MS, AXES, MAX_PILOTS, getPlayArea, makeTeams } = require("./server/config");
 const {
   ITEM_TYPES,
   ITEM_SPAWN_MODE,
@@ -49,6 +49,14 @@ function code() { return crypto.randomBytes(3).toString("hex").slice(0, 5).toUpp
 function getRoomItemLimit(room) {
   const maximum = ITEM_SPAWN_MODE === "minimum" ? MAX_ITEMS_ON_SCREEN : ITEM_MAX_ACTIVE;
   return getMaxItemsForOwls(room.teams.length, maximum);
+}
+
+function randomPositionInPlayArea(room, margin) {
+  const area = room.playArea || ARENA;
+  return {
+    x: area.x + margin + Math.random() * (area.w - margin * 2),
+    y: area.y + margin + Math.random() * (area.h - margin * 2)
+  };
 }
 
 function createRoomState(roomCode, hostId, mode = "dual") {
@@ -167,10 +175,10 @@ function schedulePokeball(room, now) {
 function spawnPokeball(room, now) {
   if (room.pokeballs.length >= POKEBALL_MAX_ACTIVE) return;
 
+  const position = randomPositionInPlayArea(room, 60);
   room.pokeballs.push({
     id: crypto.randomUUID(),
-    x: 60 + Math.random() * (ARENA.w - 120),
-    y: 60 + Math.random() * (ARENA.h - 120),
+    ...position,
     phase: "warning",
     spawnedAt: now,
     impactAt: now + POKEBALL_WARNING_MS,
@@ -179,11 +187,11 @@ function spawnPokeball(room, now) {
   });
 }
 
-function spawnInkTrap(now) {
+function spawnInkTrap(room, now) {
+  const position = randomPositionInPlayArea(room, 40);
   return {
     id: crypto.randomUUID(),
-    x: 40 + Math.random() * (ARENA.w - 80),
-    y: 40 + Math.random() * (ARENA.h - 80),
+    ...position,
     phase: "warning",
     spawnedAt: now,
     activeAt: now + INK_TRAP_WARNING_MS,
@@ -194,7 +202,7 @@ function spawnInkTrap(now) {
 function updateInkTraps(room, now) {
   if (now >= room.trapSpawnAt) {
     if (room.traps.length < INK_TRAP_MAX_ACTIVE) {
-      room.traps.push(spawnInkTrap(now));
+      room.traps.push(spawnInkTrap(room, now));
     }
     room.trapSpawnAt = now + INK_TRAP_SPAWN_MIN_MS +
       Math.random() * (INK_TRAP_SPAWN_MAX_MS - INK_TRAP_SPAWN_MIN_MS);
@@ -286,6 +294,7 @@ function startGame(room) {
   room.teams = room.mode === "individual"
     ? room.teams.filter(team => team.verticalId)
     : room.teams.filter(team => team.verticalId && team.horizontalId);
+  room.playArea = getPlayArea(room.teams.length);
   room.phase = "playing";
   room.startedAt = Date.now();
   room.endsAt = room.startedAt + GAME_MS;
@@ -297,7 +306,8 @@ function startGame(room) {
   const maxItems = getRoomItemLimit(room);
   const initialItems = ITEM_SPAWN_MODE === "minimum" ? 7 : 3;
   room.items = spawnInitialItems(Math.min(initialItems, maxItems), {
-    permanent: ITEM_SPAWN_MODE === "minimum"
+    permanent: ITEM_SPAWN_MODE === "minimum",
+    playArea: room.playArea
   });
   room.itemSpawnCounts = Object.fromEntries(ITEM_TYPES.map(itemType => [itemType.type, 0]));
   room.itemMinimumSpawnAt = Object.fromEntries(ITEM_TYPES
@@ -315,10 +325,16 @@ function startGame(room) {
     ]));
   }
   for (const item of room.items) room.itemSpawnCounts[item.type]++;
-  room.teams.forEach(team => {
+  const formations = {
+    1: [[0.5, 0.5]],
+    2: [[0.3, 0.5], [0.7, 0.5]],
+    3: [[0.5, 0.3], [0.3, 0.7], [0.7, 0.7]],
+    4: [[0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7]]
+  }[room.teams.length];
+  room.teams.forEach((team, index) => {
     team.score = 0;
-    team.x = team.spawnX;
-    team.y = team.spawnY;
+    team.x = room.playArea.x + room.playArea.w * formations[index][0];
+    team.y = room.playArea.y + room.playArea.h * formations[index][1];
     team.dx = 0; team.dy = 0; team.knockbackX = 0; team.knockbackY = 0;
     team.slippingUntil = 0; team.slipX = 0; team.slipY = 0;
   });
@@ -520,7 +536,7 @@ function tick(room) {
     room.itemSpawnCounts,
     room.itemMinimumSpawnAt,
     maxItems,
-    { permanent: ITEM_SPAWN_MODE === "minimum" }
+    { permanent: ITEM_SPAWN_MODE === "minimum", playArea: room.playArea }
   );
   room.items.push(...minimumAdditions);
 
@@ -534,7 +550,7 @@ function tick(room) {
       targetCount,
       Math.random,
       eligibleTypes,
-      { permanent: true }
+      { permanent: true, playArea: room.playArea }
     );
     room.items.push(...additions);
     for (const item of additions) room.itemSpawnCounts[item.type]++;
@@ -551,7 +567,7 @@ function tick(room) {
             now >= room.itemMinimumSpawnAt[itemType.type] &&
             (missingFirstRareSpawns === 0 || room.itemSpawnCounts[itemType.type] === 0));
         if (canSpawnRare && room.items.length < (isRareQuotaItem ? maxItems : commonSpawnLimit)) {
-          room.items.push(spawnItem(itemType.type));
+          room.items.push(spawnItem(itemType.type, now, { playArea: room.playArea }));
           room.itemSpawnCounts[itemType.type]++;
           if (isRareQuotaItem && room.itemSpawnCounts[itemType.type] < MINIMUM_MATCH_SPAWNS[itemType.type]) {
             room.itemMinimumSpawnAt[itemType.type] = now + getItemSpawnDelay(itemType.type);
@@ -564,6 +580,7 @@ function tick(room) {
 
   if (now % 100 < TICK_MS) emitRoom(room);
   io.to(room.code).volatile.emit("game:state", {
+    playArea: room.playArea,
     teams: room.teams.map(t => ({ id: t.id, name: t.name, color: t.color, x: t.x, y: t.y, score: t.score,
     capturedUntil: t.capturedUntil || 0, slippingUntil: t.slippingUntil || 0 })),
     items: room.items, traps: room.traps || [], collisions: room.collisions || [], pokeballs: room.pokeballs || [], timeLeft: room.endsAt - now

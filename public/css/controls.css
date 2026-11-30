@@ -8,11 +8,56 @@
   border-radius: 16px;
   padding: 13px;
   min-width: 0;
+  border: 3px solid transparent;
+  transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease;
+}
+
+.team-slot-card.my-team {
+  border-color: var(--team-color);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--team-color) 35%, transparent);
+  transform: translateY(-2px);
+}
+
+.team-slot-card.my-team::before {
+  content: "TU BÚHO";
+  display: block;
+  margin: -4px 0 7px;
+  color: var(--team-color);
+  font-size: .58rem;
+  letter-spacing: .12em;
+  text-align: right;
 }
 
 .team-slot-card h3 {
   margin: 0 0 10px;
   font-size: .95rem;
+}
+
+.team-identity {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.team-owl {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--team-color);
+  box-shadow: inset 0 -3px rgba(0, 0, 0, .12);
+  font-size: 1.55rem;
+  line-height: 1;
+}
+
+.team-ready {
+  border-radius: 999px;
+  padding: 4px 7px;
+  background: var(--green);
+  color: #fff;
+  font-size: .58rem;
 }
 
 .team-slot-card.individual .pilot-slots {
@@ -44,6 +89,17 @@
   font-weight: 800;
 }
 
+.pilot-slot.my-pilot {
+  background: color-mix(in srgb, var(--team-color) 16%, #fff8e8);
+  outline: 2px solid var(--team-color);
+  outline-offset: -2px;
+}
+
+.pilot-slot.ready strong::after {
+  content: " ✓";
+  color: var(--green);
+}
+
 .controller-info {
   gap: 12px;
 }
@@ -52,6 +108,51 @@
   font-size: .65rem;
   color: var(--muted);
   font-weight: 900;
+}
+
+.controller-team-banner {
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, 100%);
+  margin: 4px auto 10px;
+  padding: 9px 12px;
+  border: 3px solid var(--team-color);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--team-color) 20%, #fff);
+  box-shadow: 0 7px 18px color-mix(in srgb, var(--team-color) 28%, transparent);
+  text-align: left;
+}
+
+.controller-team-owl {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--team-color);
+  box-shadow: inset 0 -4px rgba(0, 0, 0, .12);
+  font-size: 2.25rem;
+}
+
+.controller-team-banner > span:last-child {
+  display: grid;
+  gap: 1px;
+}
+
+.controller-team-banner small {
+  color: var(--muted);
+  font-size: .68rem;
+  font-weight: 1000;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.controller-team-banner strong {
+  font-size: 1.25rem;
+  line-height: 1.1;
+  color: var(--ink);
 }
 
 .mobile-game-hud {
@@ -84,15 +185,52 @@
   pointer-events: none;
 }
 
+.playing-controller:not(.game-active) #controllerCountdown,
+.playing-controller:not(.game-active) #playerScoreboard,
+.playing-controller:not(.game-active) .mobile-arena-wrap,
+.playing-controller:not(.game-active) .joystick-instruction,
+.playing-controller:not(.game-active) .controller-tip {
+  display: none;
+}
+
 .playing-controller.game-active #readyBtn {
   display: none;
 }
 
 .mobile-arena-wrap {
   position: relative;
-  width: 100%;
-  max-width: 1000px;
+  width: 80%;
+  max-width: 800px;
   margin: 0 auto;
+}
+
+.ink-obscuration {
+  position: absolute;
+  inset: auto;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 16px;
+  background: rgba(62, 58, 50, .9);
+  pointer-events: none;
+  animation: ink-obscuration-appear 140ms ease-out;
+}
+
+.ink-obscuration img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+@keyframes ink-obscuration-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .arena-wrap {
@@ -168,6 +306,7 @@
   width: 100%;
   height: auto;
   aspect-ratio: 1000 / 620;
+  box-sizing: border-box;
   background: #d6e9a8;
   border: 4px solid #fff;
   border-radius: 16px;
@@ -182,33 +321,39 @@
   max-height: none;
   margin: 0;
   border-radius: 999px;
-  border-width: 4px;
-  box-shadow: inset 0 0 0 2px #d7a92f, 0 5px 0 #d8a82d;
+  border-width: 3px;
+  box-shadow: inset 0 0 0 1px #d7a92f, 0 3px 0 #d8a82d;
+  opacity: 0.35;
+  transition: opacity 140ms ease;
   touch-action: none;
 }
 
+.mobile-arena-wrap .joystick.is-active {
+  opacity: 0.95;
+}
+
 .mobile-arena-wrap .stick {
-  width: 36px;
-  height: 36px;
-  left: calc(50% - 18px);
-  top: calc(50% - 18px);
+  width: 30px;
+  height: 30px;
+  left: calc(50% - 15px);
+  top: calc(50% - 15px);
 }
 
 .mobile-arena-wrap .joystick.axis-vertical {
-  width: clamp(64px, 12vw, 82px);
-  height: clamp(128px, 26vw, 170px);
+  width: clamp(56px, 10vw, 66px);
+  height: clamp(104px, 19vw, 132px);
   background: linear-gradient(90deg, #ffffff88 0 30%, #d7a92f66 30% 70%, #ffffff88 70%);
 }
 
 .mobile-arena-wrap .joystick.axis-horizontal {
-  width: clamp(128px, 26vw, 170px);
-  height: clamp(64px, 12vw, 82px);
+  width: clamp(104px, 19vw, 132px);
+  height: clamp(56px, 10vw, 66px);
   background: linear-gradient(0deg, #ffffff88 0 30%, #d7a92f66 30% 70%, #ffffff88 70%);
 }
 
 .mobile-arena-wrap .joystick.axis-both {
-  width: clamp(96px, 19vw, 128px);
-  height: clamp(96px, 19vw, 128px);
+  width: clamp(80px, 15vw, 102px);
+  height: clamp(80px, 15vw, 102px);
   background: radial-gradient(circle, #d7a92f66 0 30%, #ffffff88 31% 100%);
 }
 
@@ -217,7 +362,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: 1.5rem;
+  font-size: 1.15rem;
   color: #29271f99;
   font-weight: 1000;
   pointer-events: none;
@@ -309,9 +454,9 @@ body.fullscreen-fallback-active {
 .arena-wrap:fullscreen canvas,
 .arena-wrap:-webkit-full-screen canvas,
 .arena-wrap.fullscreen-fallback canvas {
-  width: min(100%, calc((100dvh - 120px) * 1000 / 620));
+  width: min(80%, calc((100dvh - 120px) * 0.8 * 1000 / 620));
   max-width: 100%;
-  max-height: calc(100dvh - 120px);
+  max-height: calc((100dvh - 120px) * 0.8);
   margin: auto;
 }
 
@@ -343,10 +488,10 @@ body.fullscreen-fallback-active {
 .mobile-arena-wrap:fullscreen #playerArena,
 .mobile-arena-wrap:-webkit-full-screen #playerArena,
 .mobile-arena-wrap.fullscreen-fallback #playerArena {
-  width: min(100%, calc((100dvh - 24px) * 1000 / 620));
+  width: min(80%, calc((100dvh - 24px) * 0.8 * 1000 / 620));
   height: auto;
   max-width: 100%;
-  max-height: calc(100dvh - 24px);
+  max-height: calc((100dvh - 24px) * 0.8);
   margin: 0;
 }
 
@@ -356,5 +501,4 @@ body.fullscreen-fallback-active {
   top: 16px;
   right: 16px;
 }
-
 
