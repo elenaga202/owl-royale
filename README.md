@@ -11,6 +11,8 @@ Al crear la partida, el anfitrión elige entre dos modos:
 
 Cada jugador juega desde su propio móvil. Los móviles muestran el mapa y su joystick; la TV/ordenador puede abrir la vista de pantalla grande sin controles.
 
+Durante la partida suena una melodía original generada en el navegador; los botones «Música» y «Efectos» de la pantalla de juego permiten controlar la música y los efectos de sonido por separado.
+
 ## Ejecutar en local
 
 Requisitos: Node.js 18 o superior.

@@ -1,6 +1,11 @@
-export function createJoystick({ onChange, instructionElementId = "joystickInstruction" } = {}) {
-  const joystick = document.getElementById("joystick");
-  const stick = document.getElementById("stick");
+export function createJoystick({
+  onChange,
+  joystickElementId = "joystick",
+  stickElementId = "stick",
+  instructionElementId = "joystickInstruction"
+} = {}) {
+  const joystick = document.getElementById(joystickElementId);
+  const stick = document.getElementById(stickElementId);
   const axisGuide = joystick?.querySelector(".axis-guide");
   const instruction = document.getElementById(instructionElementId);
   let axis = "vertical";

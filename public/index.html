@@ -60,13 +60,14 @@
           <p id="lobbyDescription" class="muted">Formad parejas: cada búho necesita un piloto vertical y otro horizontal. No hace falta llenar todos los búhos.</p>
           <div class="code-box"><small>CÓDIGO DE SALA</small><strong id="lobbyCode">-----</strong><button id="copyCode" class="copy-btn">Copiar</button></div>
           <div id="playerSlots" class="player-slots"></div>
+          <button id="previewControllerBtn" class="btn secondary wide hidden" type="button">Probar mi mando</button>
           <button id="startBtn" class="btn primary wide">¡Empezar partida!</button>
           <p id="lobbyHint" class="hint">El anfitrión puede iniciar cuando todos estén listos.</p>
         </div>
-        <aside class="qr-panel">
+        <!--aside class="qr-panel">
           <div class="qr-placeholder" id="qrBox"><span>📱</span><b>ENTRA DESDE TU MÓVIL</b><small>Abre esta misma web e introduce el código</small></div>
           <p>También puedes compartir el enlace de esta página y el código de sala.</p>
-        </aside>
+        </aside-->
       </div>
     </section>
 
@@ -79,6 +80,7 @@
         <div><small>PILOTO</small><strong id="myName">Piloto</strong><small id="myRole">PILOTO VERTICAL</small></div>
         <div><small>TU BÚHO</small><strong id="myTeam">Búho amarillo</strong><small>PUNTOS <b id="myScore">0</b></small></div>
       </div>
+      <button id="backToLobbyBtn" class="text-btn hidden" type="button">Volver a la sala</button>
       <div id="waitingController" class="waiting-card">
         <div id="waitingTeam" class="waiting-team hidden">
           <span class="waiting-team-owl" aria-hidden="true">🦉</span>
@@ -93,24 +95,37 @@
           <span class="controller-team-owl" aria-hidden="true">🦉</span>
           <span><small>Tu búho</small><strong id="controllerTeamName">Búho</strong></span>
         </div>
-        <div class="mobile-game-hud"><strong id="controllerCountdown">01:30</strong><div id="playerScoreboard" class="scoreboard"></div><button id="readyBtn" class="btn primary">Estoy listo</button></div>
+        <div id="practicePreview" class="practice-preview">
+          <strong>Prueba tu control antes de empezar</strong>
+          <div class="practice-arena-wrap">
+            <canvas id="practiceArena" width="480" height="180" aria-label="Zona de prueba de movimiento"></canvas>
+            <div class="joystick axis-vertical" id="practiceJoystick" aria-label="Joystick de prueba">
+              <div class="axis-guide">↕</div><div class="stick" id="practiceStick"></div>
+            </div>
+          </div>
+          <div id="practiceJoystickInstruction" class="joystick-instruction">TÚ CONTROLAS ARRIBA Y ABAJO</div>
+          <small>Mueve el joystick para probar. Esto no afecta a la partida.</small>
+          <div id="practicePartnerControls" class="practice-partner-controls hidden">
+            <button id="practicePartnerBtn" class="btn secondary" type="button">Probar con mi pareja</button>
+            <p id="practicePartnerStatus" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="mobile-game-hud"><strong id="controllerCountdown">0:60</strong><button id="controllerMusicToggle" class="audio-toggle" type="button" aria-pressed="true">♫ Música: sí</button><button id="controllerEffectsToggle" class="audio-toggle" type="button" aria-pressed="true">🔊 Efectos: sí</button><div id="playerScoreboard" class="scoreboard"></div><button id="readyBtn" class="btn primary">Estoy listo</button></div>
         <p id="readyStatus" class="hint">Aún no has confirmado.</p>
         <div class="mobile-arena-wrap">
           <canvas id="playerArena" width="600" height="372"></canvas>
           <button class="fullscreen-btn" type="button" aria-label="Activar pantalla completa" aria-pressed="false" title="Pantalla completa">⛶</button>
-          <div id="inkObscuration" class="ink-obscuration hidden" aria-hidden="true">
-            <img src="/assets/icons/tinta.png" alt="">
-          </div>
-          <div class="joystick axis-vertical" id="joystick"><div class="axis-guide">↕</div><div class="stick" id="stick"></div></div>
+          <div id="inkObscuration" class="ink-obscuration hidden" aria-hidden="true"></div>
+          <div class="joystick axis-vertical" id="gameJoystick"><div class="axis-guide">↕</div><div class="stick" id="gameStick"></div></div>
         </div>
         <div id="joystickInstruction" class="joystick-instruction">TÚ CONTROLAS ARRIBA Y ABAJO</div>
-        <div id="controllerTip" class="controller-tip">¡Coordínate con tu compañero! Recoged notas, discos y txakoli.</div>
+        <div id="controllerTip" class="controller-tip">¡Coordínate con tu compañero! Recoged las reliquias.</div>
       </div>
       <div id="finishedController" class="waiting-card hidden"><div class="big-owl">🏆</div><h2 id="finishedWinner">¡Partida terminada!</h2><div id="finishedRanking" class="ranking"></div><button class="btn primary" type="button" onclick="location.reload()">Volver al lobby</button></div>
     </section>
 
     <section id="display" class="screen display-screen">
-      <header class="display-head"><div><span class="brand">🦉 OWL ROYALE</span><small>LA CARRERA DEL TXAKOLI</small></div><div id="displayCode" class="display-code">SALA -----</div></header>
+      <header class="display-head"><div><span class="brand">🦉 OWL ROYALE</span><small>LA CAZA POR LAS RELIQUIAS</small></div><div id="displayCode" class="display-code">SALA -----</div></header>
       <div id="displayLobby" class="display-lobby">
         <div class="display-mascot">🦉</div><h1>¡QUE EMPIECE LA FIESTA!</h1>
         <p>Escanea el QR o entra en <b id="displayUrl"></b></p>
@@ -120,12 +135,12 @@
         <button id="viewerStartBtn" class="btn primary hidden">¡Empezar partida!</button>
       </div>
       <div id="arenaWrap" class="arena-wrap hidden">
-        <div class="game-hud"><div id="timer" class="timer">0:60</div><div class="hud-title">¡A JUGAR!</div><div id="scoreboard" class="scoreboard"></div></div>
+        <div class="game-hud"><div id="timer" class="timer">0:60</div><div class="hud-title">¡A JUGAR!</div><button id="displayMusicToggle" class="audio-toggle" type="button" aria-pressed="true">♫ Música: sí</button><button id="displayEffectsToggle" class="audio-toggle" type="button" aria-pressed="true">🔊 Efectos: sí</button><div id="scoreboard" class="scoreboard"></div></div>
         <canvas id="arena" width="600" height="372"></canvas>
         <button class="fullscreen-btn" type="button" aria-label="Activar pantalla completa" aria-pressed="false" title="Pantalla completa">⛶</button>
         <div class="arena-footer">♪ HUEVO +1 &nbsp; ● BAMBA +2 &nbsp; ♫ TOKIOHOTEL +3 &nbsp; 🍾 TXAKOLI +5 &nbsp; ★ MIGUEL +10</div>
       </div>
-      <div id="results" class="results hidden"><div class="result-confetti">🎉 ✨ 🎊</div><p class="eyebrow">MISIÓN CUMPLIDA</p><h1>¡FELIZ CUMPLEAÑOS!</h1><div id="winnerOwl" class="winner-owl">🦉</div><h2 id="winnerTitle">GRAN MAESTRO DEL TXAKOLI</h2><div id="ranking" class="ranking"></div><p class="birthday-line">Ahora deja el mando, coge una copa y disfruta de tu día. ¡Zorionak!</p><button id="newGameBtn" class="btn primary">Volver al lobby</button></div>
+      <div id="results" class="results hidden"><div class="result-confetti">🎉 ✨ 🎊</div><p class="eyebrow">MISIÓN CUMPLIDA</p><h1>¡FELIZ CUMPLEAÑOS!</h1><div id="winnerOwl" class="winner-owl">🦉</div><h2 id="winnerTitle">GUARDIÁN SUPREMO DEL BOSQUE</h2><div id="ranking" class="ranking"></div><p class="birthday-line">Ahora deja el mando, coge una copa y a disfrutar de tu día.</p><button id="newGameBtn" class="btn primary">Volver al lobby</button></div>
     </section>
   </main>
   <div id="gameCountdown" class="game-countdown hidden" aria-live="assertive" aria-atomic="true"></div>

@@ -62,6 +62,7 @@ function randomPositionInPlayArea(room, margin) {
 function createRoomState(roomCode, hostId, mode = "dual") {
   return {
     code: roomCode, hostId, mode, phase: "lobby", players: new Map(), teams: makeTeams(),
+    practiceSessions: new Map(),
     items: [], itemSpawnAt: {}, itemSpawnCounts: {}, itemMinimumSpawnAt: {}, traps: [], trapSpawnAt: 0, ranking: [], endsAt: 0, countdownEndsAt: 0,
     collisionCooldowns: new Map(), collisions: [], lastTickAt: Date.now()
   };
@@ -137,6 +138,79 @@ function publicRoom(room) {
   };
 }
 function emitRoom(room) { io.to(room.code).emit("room:update", publicRoom(room)); }
+function getPracticePartner(room, player) {
+  if (!player || player.axis === "both") return null;
+  const team = room.teams.find(candidate => candidate.id === player.teamId);
+  const partnerId = player.axis === "vertical" ? team?.horizontalId : team?.verticalId;
+  return room.players.get(partnerId) || null;
+}
+function emitPracticeState(room, teamId) {
+  const team = room.teams.find(candidate => candidate.id === teamId);
+  if (!team) return;
+  const session = room.practiceSessions.get(teamId);
+  for (const player of room.players.values()) {
+    if (player.teamId !== teamId) continue;
+    const partner = getPracticePartner(room, player);
+    const joined = session?.participants.has(player.id) || false;
+    const partnerJoined = Boolean(partner && session?.participants.has(partner.id));
+    io.to(player.id).emit("practice:state", {
+      available: Boolean(partner),
+      joined,
+      partnerJoined,
+      active: joined && partnerJoined,
+      partnerName: partner?.name || null,
+      x: session?.x ?? 240,
+      y: session?.y ?? 90
+    });
+  }
+}
+function leavePractice(room, playerId) {
+  for (const [teamId, session] of room.practiceSessions) {
+    if (!session.participants.delete(playerId)) continue;
+    session.inputs.delete(playerId);
+    if (session.participants.size === 0) {
+      room.practiceSessions.delete(teamId);
+    } else {
+      session.x = 240;
+      session.y = 90;
+      session.lastTickAt = Date.now();
+      for (const participantId of session.participants) {
+        session.inputs.set(participantId, { x: 0, y: 0 });
+      }
+    }
+    emitPracticeState(room, teamId);
+  }
+}
+function closePracticeSessions(room) {
+  for (const teamId of room.practiceSessions.keys()) {
+    room.practiceSessions.delete(teamId);
+    emitPracticeState(room, teamId);
+  }
+}
+function normalizePracticeInput(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(-1, Math.min(1, number)) : 0;
+}
+function tickPractice(room, now) {
+  for (const [teamId, session] of room.practiceSessions) {
+    if (session.participants.size !== 2) continue;
+    const participants = [...session.participants];
+    if (participants.some(id => !room.players.has(id))) {
+      for (const id of participants) leavePractice(room, id);
+      continue;
+    }
+    const dtSeconds = Math.min(0.1, Math.max(0.01, (now - session.lastTickAt) / 1000));
+    session.lastTickAt = now;
+    const x = participants.reduce((sum, id) => sum + (session.inputs.get(id)?.x || 0), 0);
+    const y = participants.reduce((sum, id) => sum + (session.inputs.get(id)?.y || 0), 0);
+    session.x = Math.max(34, Math.min(446, session.x + x * 190 * dtSeconds));
+    session.y = Math.max(34, Math.min(146, session.y + y * 190 * dtSeconds));
+    const position = { x: session.x, y: session.y };
+    for (const id of participants) {
+      io.to(id).volatile.emit("practice:position", position);
+    }
+  }
+}
 function assignSeat(room, socketId, name) {
   if (room.mode === "individual") {
     for (const team of room.teams) {
@@ -342,6 +416,7 @@ function startGame(room) {
   io.to(room.code).emit("game:started", { duration: GAME_MS });
 }
 function startCountdown(room) {
+  closePracticeSessions(room);
   room.phase = "countdown";
   room.countdownEndsAt = Date.now() + START_COUNTDOWN_MS;
   emitRoom(room);
@@ -369,6 +444,7 @@ function leaveRoom(socket) {
   socket.leave(roomCode);
   socket.data.roomCode = null;
   if (!room) return;
+  leavePractice(room, socket.id);
   if (room.developer && room.devOwnerId === socket.id) {
     clearInterval(room.loop);
     rooms.delete(roomCode);
@@ -453,7 +529,53 @@ io.on("connection", socket => {
     const room = rooms.get(socket.data.roomCode);
     const p = room?.players.get(socket.id);
     if (!p || room.phase !== "lobby") return;
+    leavePractice(room, socket.id);
     p.ready = !p.ready; emitRoom(room);
+  });
+
+  socket.on("practice:join", (cb = () => {}) => {
+    const room = rooms.get(socket.data.roomCode);
+    const player = room?.players.get(socket.id);
+    if (!room || room.phase !== "lobby" || room.mode !== "dual" ||
+      !player || (player.ready && socket.id !== room.hostId)) {
+      return cb({ ok: false, error: "La prueba en pareja no está disponible ahora." });
+    }
+    if (!getPracticePartner(room, player)) {
+      return cb({ ok: false, error: "Tu pareja todavía no está en la sala." });
+    }
+    let session = room.practiceSessions.get(player.teamId);
+    if (!session) {
+      session = {
+        participants: new Set(),
+        inputs: new Map(),
+        x: 240,
+        y: 90,
+        lastTickAt: Date.now()
+      };
+      room.practiceSessions.set(player.teamId, session);
+    }
+    session.participants.add(player.id);
+    session.inputs.set(player.id, { x: 0, y: 0 });
+    emitPracticeState(room, player.teamId);
+    cb({ ok: true });
+  });
+
+  socket.on("practice:leave", () => {
+    const room = rooms.get(socket.data.roomCode);
+    if (room) leavePractice(room, socket.id);
+  });
+
+  socket.on("practice:input", input => {
+    const room = rooms.get(socket.data.roomCode);
+    const player = room?.players.get(socket.id);
+    const session = player && room?.practiceSessions.get(player.teamId);
+    if (!room || room.phase !== "lobby" || room.mode !== "dual" ||
+      !player || !session?.participants.has(player.id) || !session.participants.has(getPracticePartner(room, player)?.id)) return;
+    const x = normalizePracticeInput(input?.x);
+    const y = normalizePracticeInput(input?.y);
+    session.inputs.set(player.id, player.axis === "vertical"
+      ? { x: 0, y }
+      : { x, y: 0 });
   });
 
   socket.on("game:start", () => {
@@ -493,6 +615,10 @@ io.on("connection", socket => {
 });
 
 function tick(room) {
+  if (room.phase === "lobby") {
+    tickPractice(room, Date.now());
+    return;
+  }
   if (room.phase === "countdown") {
     if (Date.now() >= room.countdownEndsAt) startGame(room);
     return;

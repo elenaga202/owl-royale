@@ -44,6 +44,7 @@ function spawnItem(type, now = Date.now(), { permanent = false, playArea = ARENA
     id: crypto.randomUUID(),
     x: playArea.x + 35 + Math.random() * (playArea.w - 70),
     y: playArea.y + 35 + Math.random() * (playArea.h - 70),
+    rotation: Math.random() * 360,
     type: itemType.type,
     points: itemType.points,
     color: itemType.color,

@@ -169,6 +169,11 @@
   white-space: nowrap;
 }
 
+.playing-controller:not(.game-active) #controllerMusicToggle,
+.playing-controller:not(.game-active) #controllerEffectsToggle {
+  display: none;
+}
+
 .capture-icon {
   width: 1.15em;
   height: 1.15em;
@@ -180,7 +185,7 @@
   justify-content: flex-end;
 }
 
-.playing-controller:not(.game-active) .joystick {
+.playing-controller:not(.game-active) #gameJoystick {
   visibility: hidden;
   pointer-events: none;
 }
@@ -188,12 +193,16 @@
 .playing-controller:not(.game-active) #controllerCountdown,
 .playing-controller:not(.game-active) #playerScoreboard,
 .playing-controller:not(.game-active) .mobile-arena-wrap,
-.playing-controller:not(.game-active) .joystick-instruction,
+.playing-controller:not(.game-active) #joystickInstruction,
 .playing-controller:not(.game-active) .controller-tip {
   display: none;
 }
 
 .playing-controller.game-active #readyBtn {
+  display: none;
+}
+
+.playing-controller.game-active .practice-preview {
   display: none;
 }
 
@@ -208,20 +217,13 @@
   position: absolute;
   inset: auto;
   z-index: 3;
-  display: grid;
-  place-items: center;
   overflow: hidden;
   border-radius: 16px;
-  background: rgba(62, 58, 50, .9);
+  background: linear-gradient(135deg, rgba(42, 37, 30, .34), rgba(83, 72, 50, .48));
+  -webkit-backdrop-filter: blur(8px) saturate(.35) brightness(.72);
+  backdrop-filter: blur(8px) saturate(.35) brightness(.72);
   pointer-events: none;
   animation: ink-obscuration-appear 140ms ease-out;
-}
-
-.ink-obscuration img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
 }
 
 @keyframes ink-obscuration-appear {
@@ -278,10 +280,10 @@
 
 @keyframes miguel-spin {
   from {
-    transform: translate(-50%, -50%) rotate(0deg);
+    transform: translate(-50%, -50%) rotate(var(--rotation, 0deg));
   }
   to {
-    transform: translate(-50%, -50%) rotate(360deg);
+    transform: translate(-50%, -50%) rotate(calc(var(--rotation, 0deg) + 360deg));
   }
 }
 
@@ -313,7 +315,8 @@
   box-shadow: 0 8px 22px #7b5b1433;
 }
 
-.mobile-arena-wrap .joystick {
+.mobile-arena-wrap .joystick,
+.practice-arena-wrap .joystick {
   position: absolute;
   left: 14px;
   bottom: 14px;
@@ -328,30 +331,35 @@
   touch-action: none;
 }
 
-.mobile-arena-wrap .joystick.is-active {
+.mobile-arena-wrap .joystick.is-active,
+.practice-arena-wrap .joystick.is-active {
   opacity: 0.95;
 }
 
-.mobile-arena-wrap .stick {
+.mobile-arena-wrap .stick,
+.practice-arena-wrap .stick {
   width: 30px;
   height: 30px;
   left: calc(50% - 15px);
   top: calc(50% - 15px);
 }
 
-.mobile-arena-wrap .joystick.axis-vertical {
+.mobile-arena-wrap .joystick.axis-vertical,
+.practice-arena-wrap .joystick.axis-vertical {
   width: clamp(56px, 10vw, 66px);
   height: clamp(104px, 19vw, 132px);
   background: linear-gradient(90deg, #ffffff88 0 30%, #d7a92f66 30% 70%, #ffffff88 70%);
 }
 
-.mobile-arena-wrap .joystick.axis-horizontal {
+.mobile-arena-wrap .joystick.axis-horizontal,
+.practice-arena-wrap .joystick.axis-horizontal {
   width: clamp(104px, 19vw, 132px);
   height: clamp(56px, 10vw, 66px);
   background: linear-gradient(0deg, #ffffff88 0 30%, #d7a92f66 30% 70%, #ffffff88 70%);
 }
 
-.mobile-arena-wrap .joystick.axis-both {
+.mobile-arena-wrap .joystick.axis-both,
+.practice-arena-wrap .joystick.axis-both {
   width: clamp(80px, 15vw, 102px);
   height: clamp(80px, 15vw, 102px);
   background: radial-gradient(circle, #d7a92f66 0 30%, #ffffff88 31% 100%);

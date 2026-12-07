@@ -41,6 +41,12 @@ test("initial items include all common types and exclude txakoli and Miguel", ()
   }
 });
 
+test("spawned items receive a random rotation between 0 and 360 degrees", () => {
+  const items = spawnInitialItems(7, { permanent: true });
+
+  assert.ok(items.every(item => Number.isFinite(item.rotation) && item.rotation >= 0 && item.rotation < 360));
+});
+
 test("initial items fit within the scaled capacity", () => {
   for (let owlCount = 1; owlCount <= 4; owlCount++) {
     const maxItems = getMaxItemsForOwls(owlCount);

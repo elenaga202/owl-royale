@@ -173,6 +173,7 @@ function updateMiguelAnimations(canvas, items) {
       image.dataset.icon = item.icon;
     }
 
+    image.style.setProperty("--rotation", `${Number.isFinite(item.rotation) ? item.rotation : 0}deg`);
     image.style.left = `${canvasRect.left - layerRect.left + borderLeft + item.x * scaleX}px`;
     image.style.top = `${canvasRect.top - layerRect.top + borderTop + item.y * scaleY}px`;
     image.style.width = `${34 * scaleX}px`;
@@ -222,14 +223,18 @@ export function drawArena(state, canvasId, onCaptureAnimationEnd) {
     const originY = item.y;
     ctx.beginPath(); ctx.arc(originX, originY, 24, 0, Math.PI * 2); ctx.fillStyle = item.color; ctx.fill();
     ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.stroke();
+    ctx.save();
+    ctx.translate(originX, originY);
+    ctx.rotate((Number.isFinite(item.rotation) ? item.rotation : 0) * Math.PI / 180);
     if (item.icon) {
       const image = getItemImage(item.icon);
       if (image.complete && image.naturalWidth > 0) {
-        ctx.drawImage(image, originX - 17, originY - 17, 34, 34);
+        ctx.drawImage(image, -17, -17, 34, 34);
       }
     } else {
-      ctx.fillStyle = "#fff"; ctx.font = "bold 22px Nunito"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(item.label, originX, originY + 1);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 22px Nunito"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(item.label, 0, 1);
     }
+    ctx.restore();
     ctx.globalAlpha = 1;
   }
   for (const team of state.teams || []) {

@@ -1,8 +1,10 @@
 import { drawArena, renderScoreboard, formatTime } from "./arena.js";
 import { createJoystick } from "./joystick.js";
+import { createBackgroundMusic } from "./music.js";
 
 const socket = window.io();
 const $ = id => document.getElementById(id);
+const backgroundMusic = createBackgroundMusic();
 const captureIcon = document.createElement("img");
 captureIcon.src = "/assets/icons/pokeball_captured.gif";
 captureIcon.alt = "";
@@ -12,7 +14,7 @@ const sounds = {
   finish: new Audio("/assets/sounds/FinPartida.mp3"),
   captureClick: new Audio("/assets/sounds/click.mp3"),
   ink: new Audio("/assets/sounds/pop.mp3"),
-  capture: new Audio("/assets/sounds/pokeball_open.mp3")
+  capture: new Audio("/assets/sounds/pokeball_open.wav")
 };
 Object.values(sounds).forEach(sound => {
   sound.preload = "auto";
@@ -21,21 +23,102 @@ Object.values(sounds).forEach(sound => {
 const screens = ["home", "lobby", "controller", "display"];
 let room = null, myId = null, isHost = false, role = null, currentState = null;
 let myTeamId = null, myAxis = null, input = { x: 0, y: 0 }, inputTimer = null, toastTimer = null;
+let soundEffectsEnabled = true;
 let isCaptured = false;
 let hasStartedGame = false;
 let countdownInterval = null;
+let practiceFrame = null;
+let practiceLastFrame = 0;
+let practiceInput = { x: 0, y: 0 };
+let practicePosition = { x: 240, y: 90 };
+let practiceTeamColor = "#f6c945";
+let practicePartnerJoined = false;
+let practicePartnerRequested = false;
+let practicePartnerActive = false;
+let practiceJoinPending = false;
+let practicePartnerName = null;
+let hostLobbyPreview = false;
 let fallbackFullscreenTarget = null;
 let fullscreenTransition = false;
 let mobileGameViewRequested = false;
 
 function showScreen(name) { screens.forEach(s => $(s).classList.toggle("active", s === name)); role = name; }
 function toast(message) { const el = $("toast"); el.textContent = message; el.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2600); }
+function updatePracticePartnerControls() {
+  const controls = $("practicePartnerControls");
+  const button = $("practicePartnerBtn");
+  const status = $("practicePartnerStatus");
+  const me = (currentState?.players || []).find(player => player.id === myId);
+  const partner = (currentState?.players || []).find(player =>
+    player.teamId === myTeamId && player.id !== myId
+  );
+  const enabled = role === "controller" && currentState?.mode === "dual" &&
+    currentState.phase === "lobby";
+  controls.classList.toggle("hidden", !enabled);
+  if (!enabled) return;
+
+  const partnerName = partner?.name || practicePartnerName || "tu pareja";
+  const blockedByReady = Boolean(me?.ready && !isHost && !practicePartnerJoined);
+  button.disabled = practiceJoinPending || !partner || blockedByReady;
+  button.textContent = practicePartnerJoined
+    ? practicePartnerActive ? "Salir de la prueba compartida" : "Cancelar solicitud"
+    : practicePartnerRequested ? "Unirme a la prueba" : "Probar con mi pareja";
+
+  if (!partner) {
+    status.textContent = "La prueba en pareja estará disponible cuando se una tu compañero.";
+  } else if (blockedByReady) {
+    status.textContent = "Quita «listo» para empezar la prueba compartida.";
+  } else if (practicePartnerActive) {
+    status.textContent = `¡Prueba compartida activa con ${partnerName}! Ambos movéis el mismo búho.`;
+  } else if (practicePartnerJoined) {
+    status.textContent = `Esperando a ${partnerName}. Puedes seguir probando tu eje por tu cuenta.`;
+  } else if (practicePartnerRequested) {
+    status.textContent = `${partnerName} está esperando para probar contigo.`;
+  } else {
+    status.textContent = `Cada uno controla un eje del mismo búho (${myAxis === "vertical" ? "vertical" : "horizontal"} + ${partner.axis === "vertical" ? "vertical" : "horizontal"}).`;
+  }
+}
 function playSound(name) {
+  if (!soundEffectsEnabled && name !== "finish") return;
   const sound = sounds[name];
   const playback = sound.cloneNode();
   playback.volume = sound.volume;
   playback.play().catch(error => console.warn(`Could not play ${name} sound:`, error));
 }
+function updateAudioButtons() {
+  ["controllerMusicToggle", "displayMusicToggle"].forEach(id => {
+    const button = $(id);
+    button.textContent = `♫ Música: ${backgroundMusic.enabled ? "sí" : "no"}`;
+    button.setAttribute("aria-label", backgroundMusic.enabled ? "Desactivar música" : "Activar música");
+    button.setAttribute("aria-pressed", String(backgroundMusic.enabled));
+    button.disabled = !backgroundMusic.available;
+  });
+  ["controllerEffectsToggle", "displayEffectsToggle"].forEach(id => {
+    const button = $(id);
+    button.textContent = `🔊 Efectos: ${soundEffectsEnabled ? "sí" : "no"}`;
+    button.setAttribute("aria-label", soundEffectsEnabled ? "Desactivar efectos de sonido" : "Activar efectos de sonido");
+    button.setAttribute("aria-pressed", String(soundEffectsEnabled));
+  });
+}
+function unlockBackgroundMusic() {
+  backgroundMusic.unlock().catch(error => console.warn("Could not start background music:", error));
+}
+document.addEventListener("pointerdown", unlockBackgroundMusic);
+document.addEventListener("keydown", unlockBackgroundMusic);
+["controllerMusicToggle", "displayMusicToggle"].forEach(id => {
+  $(id).addEventListener("click", () => {
+    backgroundMusic.setEnabled(!backgroundMusic.enabled);
+    updateAudioButtons();
+    if (backgroundMusic.enabled) unlockBackgroundMusic();
+  });
+});
+["controllerEffectsToggle", "displayEffectsToggle"].forEach(id => {
+  $(id).addEventListener("click", () => {
+    soundEffectsEnabled = !soundEffectsEnabled;
+    updateAudioButtons();
+  });
+});
+updateAudioButtons();
 function askName(defaultName = "Piloto") { const value = prompt("¿Cómo te llamas?", defaultName); return value === null ? null : (value || defaultName).trim().slice(0, 16); }
 function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function getFullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement || fallbackFullscreenTarget; }
@@ -279,11 +362,13 @@ function updateRoom(data) {
     $("displayPlayers").appendChild(d);
   });
   if (me) {
+    const axisChanged = myAxis !== me.axis;
     myTeamId = me.teamId; myAxis = me.axis;
     $("myName").textContent = me.name; $("myScore").textContent = me.score;
     $("myTeam").textContent = me.teamName;
     const myTeam = (data.teams || []).find(team => team.id === me.teamId);
     if (myTeam) {
+      practiceTeamColor = myTeam.color;
       $("myTeam").style.setProperty("--team-color", myTeam.color);
       $("waitingTeam").style.setProperty("--team-color", myTeam.color);
       $("waitingTeamName").textContent = me.teamName || myTeam.name;
@@ -293,11 +378,20 @@ function updateRoom(data) {
       $("controllerTeamName").textContent = me.teamName || myTeam.name;
       $("controllerTeamBanner").classList.remove("hidden");
     }
+    if (axisChanged && role === "controller" && !hasStartedGame) {
+      practiceControls.configure(myAxis);
+    }
     $("myRole").textContent = me.axis === "both" ? "CONTROL TOTAL · ↑ ↓ ← →"
       : me.axis === "vertical" ? "PILOTO VERTICAL · ↑ ↓" : "PILOTO HORIZONTAL · ← →";
     $("readyStatus").textContent = me.ready ? "¡Estás listo!" : "Aún no has confirmado.";
     $("readyBtn").textContent = me.ready ? "Quitar listo" : "Estoy listo";
   }
+  $("previewControllerBtn").classList.toggle("hidden",
+    !(isHost && myId && role === "lobby" && data.phase === "lobby"));
+  $("backToLobbyBtn").classList.toggle("hidden",
+    !(isHost && hostLobbyPreview && role === "controller" && data.phase === "lobby"));
+  $("readyBtn").classList.toggle("hidden", isHost && hostLobbyPreview);
+  updatePracticePartnerControls();
 }
 
 function createRoom(mode) {
@@ -371,10 +465,43 @@ $("displayBtn").onclick = () => {
 };
 $("copyCode").onclick = async () => { try { await navigator.clipboard.writeText(room); toast("Código copiado."); } catch { toast("Código: " + room); } };
 $("startBtn").onclick = () => {
-  if (myId) prepareMobileGameView();
+  if (myId) {
+    if (isMobileScreen()) $("controller").classList.add("mobile-landscape-required");
+    prepareMobileGameView();
+  }
   socket.emit("game:start");
 };
+$("previewControllerBtn").onclick = () => {
+  hostLobbyPreview = true;
+  showScreen("controller");
+  showControllerPreview();
+};
+$("backToLobbyBtn").onclick = () => {
+  if (practicePartnerJoined) socket.emit("practice:leave");
+  practiceControls.reset();
+  stopPracticePreview();
+  hostLobbyPreview = false;
+  $("playingController").classList.add("hidden");
+  showScreen("lobby");
+  $("previewControllerBtn").classList.toggle("hidden", !(isHost && myId && currentState?.phase === "lobby"));
+  updatePracticePartnerControls();
+};
+$("practicePartnerBtn").onclick = () => {
+  if (practicePartnerJoined) {
+    practiceControls.reset();
+    socket.emit("practice:leave");
+    return;
+  }
+  practiceJoinPending = true;
+  updatePracticePartnerControls();
+  socket.emit("practice:join", response => {
+    practiceJoinPending = false;
+    if (!response?.ok) toast(response?.error || "No se pudo iniciar la prueba compartida.");
+    updatePracticePartnerControls();
+  });
+};
 $("readyBtn").onclick = () => {
+  if (isMobileScreen()) $("controller").classList.add("mobile-landscape-required");
   prepareMobileGameView();
   socket.emit("player:ready");
 };
@@ -384,10 +511,13 @@ function showControllerPreview() {
   $("waitingController").classList.add("hidden");
   $("playingController").classList.remove("hidden");
   $("playingController").classList.remove("game-active");
+  $("previewControllerBtn").classList.add("hidden");
+  $("backToLobbyBtn").classList.toggle("hidden", !(isHost && hostLobbyPreview));
+  $("readyBtn").classList.toggle("hidden", isHost && hostLobbyPreview);
   $("controllerCountdown").textContent = "01:30";
-  if (isMobileScreen()) {
-    $("controller").classList.add("mobile-landscape-required");
-  }
+  practiceControls.configure(myAxis);
+  startPracticePreview();
+  updatePracticePartnerControls();
 }
 
 function showGameCountdown(remainingMs) {
@@ -413,6 +543,23 @@ socket.on("room:update", data => {
   updateRoom(data);
   if (role === "display" && data.phase === "lobby") renderDisplayLobby(data);
 });
+socket.on("practice:state", state => {
+  const wasActive = practicePartnerActive;
+  practicePartnerJoined = Boolean(state.joined);
+  practicePartnerRequested = Boolean(state.partnerJoined);
+  practicePartnerActive = Boolean(state.active);
+  practicePartnerName = state.partnerName || null;
+  if (practicePartnerActive) {
+    practicePosition = { x: state.x, y: state.y };
+    socket.emit("practice:input", practiceInput);
+  } else if (wasActive) {
+    practicePosition = { x: 240, y: 90 };
+  }
+  updatePracticePartnerControls();
+});
+socket.on("practice:position", position => {
+  if (practicePartnerActive) practicePosition = { x: position.x, y: position.y };
+});
 socket.on("game:countdown", ({ remainingMs } = {}) => {
   if (role === "lobby" && isHost && myId) {
     prepareMobileGameView();
@@ -428,11 +575,13 @@ socket.on("game:capture", () => playSound("captureClick"));
 socket.on("game:ink", () => playSound("ink"));
 socket.on("game:started", () => {
   hasStartedGame = true;
+  backgroundMusic.start();
   clearGameCountdown();
   $("displayLobby").classList.add("hidden"); $("results").classList.add("hidden"); $("arenaWrap").classList.remove("hidden");
   if (role === "lobby" && isHost) showScreen("controller");
   if (role === "controller") {
     showControllerPreview();
+    stopPracticePreview();
     $("playingController").classList.add("game-active");
     $("finishedController").classList.add("hidden");
     configureJoystick(); startInputLoop();
@@ -476,6 +625,7 @@ socket.on("game:state", state => {
 socket.on("game:finished", ({ ranking }) => {
   if (hasStartedGame) playSound("finish");
   hasStartedGame = false;
+  backgroundMusic.stop();
   stopInputLoop();
   document.body.classList.remove("mobile-fullscreen-fallback", "mobile-game-fullscreen");
   mobileGameViewRequested = false;
@@ -538,8 +688,94 @@ function startInputLoop() {
 }
 function stopInputLoop() { if (inputTimer) clearInterval(inputTimer); inputTimer = null; input = { x: 0, y: 0 }; controls.reset(); }
 
-const controls = createJoystick({ onChange: value => { input = value; } });
+function drawPracticeArena() {
+  const canvas = $("practiceArena");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const { width, height } = canvas;
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#f1f5df";
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = "#dce6c7";
+  ctx.lineWidth = 1;
+  for (let x = 24; x < width; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+  }
+  for (let y = 24; y < height; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(3, 3, width - 6, height - 6);
+
+  ctx.beginPath();
+  ctx.ellipse(practicePosition.x, practicePosition.y + 17, 23, 7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "#26331c33";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(practicePosition.x, practicePosition.y, 26, 0, Math.PI * 2);
+  ctx.fillStyle = practiceTeamColor;
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#fff";
+  ctx.stroke();
+  ctx.font = "32px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("🦉", practicePosition.x, practicePosition.y + 1);
+}
+
+function stopPracticePreview() {
+  if (practiceFrame !== null) cancelAnimationFrame(practiceFrame);
+  practiceFrame = null;
+  practiceLastFrame = 0;
+  practiceInput = { x: 0, y: 0 };
+}
+
+function startPracticePreview() {
+  stopPracticePreview();
+  practicePosition = { x: 240, y: 90 };
+  const animate = timestamp => {
+    if (role !== "controller" || hasStartedGame || $("playingController").classList.contains("game-active")) {
+      practiceFrame = null;
+      return;
+    }
+
+    if (practiceLastFrame && !practicePartnerActive) {
+      const elapsed = Math.min((timestamp - practiceLastFrame) / 1000, 0.05);
+      practicePosition.x = Math.max(34, Math.min(446, practicePosition.x + practiceInput.x * 190 * elapsed));
+      practicePosition.y = Math.max(34, Math.min(146, practicePosition.y + practiceInput.y * 190 * elapsed));
+    }
+    practiceLastFrame = timestamp;
+    drawPracticeArena();
+    practiceFrame = requestAnimationFrame(animate);
+  };
+  practiceFrame = requestAnimationFrame(animate);
+}
+
+const controls = createJoystick({
+  onChange: value => { input = value; },
+  joystickElementId: "gameJoystick",
+  stickElementId: "gameStick"
+});
+const practiceControls = createJoystick({
+  onChange: value => {
+    practiceInput = value;
+    if (practicePartnerActive) socket.emit("practice:input", value);
+  },
+  joystickElementId: "practiceJoystick",
+  stickElementId: "practiceStick",
+  instructionElementId: "practiceJoystickInstruction"
+});
 function configureJoystick() {
   controls.configure(myAxis);
+  practiceControls.configure(myAxis);
   scheduleMobileArenaOverlayAlignment();
 }

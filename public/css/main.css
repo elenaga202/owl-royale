@@ -462,6 +462,62 @@ h1 span {
   text-align: center;
 }
 
+.practice-preview {
+  width: min(100%, 520px);
+  margin: 0 auto 10px;
+  padding: 14px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 22px #7b5b1433;
+}
+
+.practice-preview > strong,
+.practice-preview > small {
+  display: block;
+}
+
+.practice-preview > strong {
+  margin-bottom: 8px;
+}
+
+.practice-preview > small {
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.practice-partner-controls {
+  margin-top: 10px;
+}
+
+.practice-partner-controls p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: .75rem;
+}
+
+#backToLobbyBtn {
+  display: block;
+  margin: 0 auto 8px;
+}
+
+.practice-arena-wrap {
+  position: relative;
+  width: min(100%, 480px);
+  margin: 0 auto;
+}
+
+#practiceArena {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 3;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 14px;
+  background: #f1f5df;
+  box-shadow: 0 4px 12px #7b5b1422;
+}
+
 .countdown {
   font-weight: 1000;
   font-size: 1.5rem;
@@ -613,6 +669,23 @@ h1 span {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
+}
+
+.audio-toggle {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .75rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.audio-toggle:disabled {
+  cursor: not-allowed;
+  opacity: .6;
 }
 
 .timer {
